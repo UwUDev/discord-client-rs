@@ -211,6 +211,7 @@ pub struct GatewayClient {
     invalid_sessions: u32,
     identify_at: Option<Instant>,
     reconnect_at: Option<Instant>,
+    auth_failed: bool,
     backoff: u64,
     failed_resumes: u32,
     last_voice_state: String,
@@ -330,6 +331,7 @@ impl GatewayClient {
             invalid_sessions: 0,
             identify_at: None,
             reconnect_at: None,
+            auth_failed: false,
             backoff: MIN_BACKOFF,
             failed_resumes: 0,
             last_voice_state: NO_VOICE.to_string(),
@@ -454,6 +456,10 @@ impl GatewayClient {
 
     pub async fn next_event(&mut self) -> BoxedResult<crate::events::Event> {
         loop {
+            // Phoenix stops after a 4004
+            if self.auth_failed {
+                return Err("Authentication failed".into());
+            }
             self.run_scheduled().await?;
             if self.reconnect_at.is_some() {
                 continue;
@@ -612,7 +618,20 @@ impl GatewayClient {
                     return Ok(event);
                 }
                 Message::Close(frame) => {
+                    if let Some(frame) = &frame
+                        && u16::from(frame.code) == 4004
+                    {
+                        self.auth_failed = true;
+                        self.teardown_connection().await;
+                        continue;
+                    }
                     if self.automatic_reconnect {
+                        // invalid seq and session timeout, Phoenix identifies again
+                        if let Some(frame) = &frame
+                            && matches!(u16::from(frame.code), 4007 | 4009)
+                        {
+                            self.session_id = None;
+                        }
                         self.schedule_reconnect().await;
                         continue;
                     } else {

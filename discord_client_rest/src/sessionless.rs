@@ -9,13 +9,12 @@ use crate::structs::context::ContextHeader;
 use crate::structs::referer::RefererHeader;
 use crate::super_prop::build_super_props;
 use crate::{BoxedError, BoxedResult};
-use current_locale::current_locale;
 use discord_client_network::cookies::Jar;
 use discord_client_network::headers::RestHeaders;
 use discord_client_network::reqwest::header::HeaderMap;
 use discord_client_network::reqwest::{Client, Method, Response};
 use discord_client_structs::structs::client::{BuildNumbers, ClientSession};
-use discord_client_utils::build_numbers;
+use discord_client_utils::{LOCALE, build_numbers};
 use iana_time_zone::get_timezone;
 use log::{error, warn};
 use serde::Serialize;
@@ -30,7 +29,6 @@ pub struct SessionlessClient {
     client: Client,
     cookie_jar: Arc<Jar>,
     pub api_version: u8,
-    locale: String,
     timezone: String,
     pub build_numbers: BuildNumbers,
     global_rate_limiter: RateLimiter,
@@ -53,14 +51,12 @@ impl SessionlessClient {
         let (http_client, cookie_jar) = build_client(proxy.as_deref())?;
 
         let timezone = get_timezone().unwrap_or("America/New_York".to_string());
-        let locale = current_locale().unwrap_or("en-US".to_string());
         let client_session = client_session.unwrap_or_else(ClientSession::new);
 
         let client = Self {
             client: http_client,
             cookie_jar,
             api_version: custom_api_version.unwrap_or(DEFAULT_API_VERSION),
-            locale,
             timezone,
             build_numbers,
             global_rate_limiter: RateLimiter::new(),
@@ -299,7 +295,7 @@ impl SessionlessClient {
             fingerprint: fingerprint.as_deref(),
             extra,
             super_properties: Some(&super_props),
-            locale: Some(&self.locale),
+            locale: Some(LOCALE),
             timezone: Some(&self.timezone),
             referer: referer.as_deref(),
             ..Default::default()

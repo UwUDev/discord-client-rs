@@ -46,7 +46,6 @@ discord_client_utils = { path = "../discord_client_utils" }
 discord_client_network = { path = "../discord_client_network" }
 tokio = { workspace = true, features = ["rt", "macros", "rt-multi-thread", "signal", "time"] }
 iana-time-zone = "0.1.63"
-current_locale = "0.1.1"
 serde_json = {workspace = true, features = ["preserve_order"]}
 base64 = "0.22.1"
 serde = { workspace = true, features = ["derive"] }

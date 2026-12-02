@@ -3,6 +3,7 @@ use discord_client_structs::structs::client::{BuildNumbers, ClientSession};
 use serde_json::{Map, Value, json};
 use std::{env, fs};
 
+pub const LOCALE: &str = "en-US";
 pub const CLIENT_VERSION: &str = "0.0.120";
 pub const ELECTRON_VERSION: &str = "42.7.1";
 pub const CLIENT_BUILD_NUMBER: u32 = 678271;
@@ -52,7 +53,7 @@ fn properties(build: &BuildNumbers, session: &ClientSession) -> Map<String, Valu
         "os_version_is_release": true,
         "os_arch": "x64",
         "app_arch": "x64",
-        "system_locale": "en-US",
+        "system_locale": LOCALE,
         "has_client_mods": false,
         "design_id": 4,
         "client_launch_id": session.client_launch_id.to_string(),

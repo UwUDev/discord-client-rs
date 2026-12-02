@@ -43,7 +43,6 @@ use crate::structs::referer::{
 };
 use crate::super_prop::build_super_props;
 use crate::{BoxedError, BoxedResult};
-use current_locale::current_locale;
 use derive_builder::Builder;
 use discord_client_network::cookies::Jar;
 use discord_client_network::headers::RestHeaders;
@@ -52,7 +51,7 @@ use discord_client_network::reqwest::{Client, Method, Response};
 use discord_client_structs::parser::parse_id_from_token;
 use discord_client_structs::structs::application::ApplicationCommandIndex;
 use discord_client_structs::structs::client::{BuildNumbers, ClientSession};
-use discord_client_utils::build_numbers;
+use discord_client_utils::{LOCALE, build_numbers};
 use iana_time_zone::get_timezone;
 use log::{error, warn};
 use serde::Serialize;
@@ -70,7 +69,6 @@ pub struct RestClient {
     cookie_jar: Arc<Jar>,
     pub api_version: u8,
     pub application_command_index: Option<ApplicationCommandIndex>,
-    locale: String,
     timezone: String,
     pub build_numbers: BuildNumbers,
     global_rate_limiter: RateLimiter,
@@ -81,7 +79,7 @@ pub struct RestClient {
 
 impl RestClient {
     pub fn locale(&self) -> &str {
-        &self.locale
+        LOCALE
     }
 
     pub async fn connect(
@@ -97,14 +95,13 @@ impl RestClient {
         let (client, cookie_jar) = build_client(proxy.as_deref())?;
 
         let timezone = get_timezone().unwrap_or("America/New_York".to_string());
-        let locale = current_locale().unwrap_or("en-US".to_string());
         let client_session = client_session.unwrap_or_else(|| ClientSession::new());
 
         let super_props = build_super_props(&build_numbers, &client_session, true);
         let user_headers = RestHeaders {
             authorization: Some(&token),
             super_properties: Some(&super_props),
-            locale: Some(&locale),
+            locale: Some(LOCALE),
             timezone: Some(&timezone),
             ..Default::default()
         }
@@ -165,7 +162,6 @@ impl RestClient {
             cookie_jar,
             api_version,
             application_command_index,
-            locale,
             timezone,
             build_numbers,
             global_rate_limiter: RateLimiter::new(),
@@ -601,7 +597,7 @@ impl RestClient {
             authorization: Some(&self.authorization),
             extra,
             super_properties: Some(&super_props),
-            locale: Some(&self.locale),
+            locale: Some(LOCALE),
             timezone: Some(&self.timezone),
             referer: referer.as_deref(),
             ..Default::default()
