@@ -168,9 +168,7 @@ fn main() -> BoxedResult<()> {
 }
 
 async fn run() -> BoxedResult<()> {
-    let build_number = discord_client_utils::find_build_numbers()
-        .await?
-        .client_build_number;
+    let build_number = discord_client_utils::phoenix::build_numbers().client_build_number;
     println!("Using client build number {build_number}");
 
     let raw = tokio::fs::read_to_string(INPUT_FILE)

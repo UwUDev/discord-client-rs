@@ -15,7 +15,7 @@ use discord_client_network::headers::RestHeaders;
 use discord_client_network::reqwest::header::HeaderMap;
 use discord_client_network::reqwest::{Client, Method, Response};
 use discord_client_structs::structs::client::{BuildNumbers, ClientSession};
-use discord_client_utils::find_build_numbers;
+use discord_client_utils::phoenix::build_numbers;
 use iana_time_zone::get_timezone;
 use log::{error, warn};
 use serde::Serialize;
@@ -48,10 +48,7 @@ impl SessionlessClient {
         proxy: Option<String>,
         auto_fingerprint: bool,
     ) -> BoxedResult<Self> {
-        let build_numbers = match custom_build_numbers {
-            None => find_build_numbers().await?,
-            Some(build_num) => build_num,
-        };
+        let build_numbers = custom_build_numbers.unwrap_or_else(|| build_numbers());
 
         let (http_client, cookie_jar) = build_client(proxy.as_deref())?;
 
@@ -296,8 +293,7 @@ impl SessionlessClient {
             }
         }
 
-        let super_props =
-            build_super_props(self.build_numbers.clone(), self.client_session.clone());
+        let super_props = build_super_props(&self.build_numbers, &self.client_session, false);
         let fingerprint = self.fingerprint().await;
         Ok(RestHeaders {
             fingerprint: fingerprint.as_deref(),

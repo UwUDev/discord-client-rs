@@ -3,6 +3,8 @@ use discord_client_structs::structs::client::BuildNumbers;
 use std::error::Error;
 use std::sync::OnceLock;
 
+pub mod phoenix;
+
 type BoxedError = Box<dyn Error + Send + Sync>;
 type BoxedResult<T> = Result<T, BoxedError>;
 

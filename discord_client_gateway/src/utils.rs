@@ -183,9 +183,9 @@ pub(crate) fn create_op_3(
     let payload = json!({
         "op": 3,
         "d": {
+            "status": status.as_str(),
             "since": since,
             "activities": activities,
-            "status": status.as_str(),
             "afk": afk
         }
     });

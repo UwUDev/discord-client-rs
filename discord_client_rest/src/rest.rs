@@ -52,7 +52,7 @@ use discord_client_network::reqwest::{Client, Method, Response};
 use discord_client_structs::parser::parse_id_from_token;
 use discord_client_structs::structs::application::ApplicationCommandIndex;
 use discord_client_structs::structs::client::{BuildNumbers, ClientSession};
-use discord_client_utils::find_build_numbers;
+use discord_client_utils::phoenix::build_numbers;
 use iana_time_zone::get_timezone;
 use log::{error, warn};
 use serde::Serialize;
@@ -192,7 +192,7 @@ impl RestClient {
 
         let build_numbers = match (authentication, custom_build_numbers) {
             (_, Some(build_num)) => build_num,
-            (Authentication::User, None) => find_build_numbers().await?,
+            (Authentication::User, None) => build_numbers(),
             (Authentication::Bot, None) => BuildNumbers::new(0, None),
         };
 
@@ -209,7 +209,7 @@ impl RestClient {
         let locale = current_locale().unwrap_or("en-US".to_string());
         let client_session = client_session.unwrap_or_else(|| ClientSession::new());
 
-        let super_props = build_super_props(build_numbers.clone(), client_session.clone());
+        let super_props = build_super_props(&build_numbers, &client_session, true);
         let user_headers = RestHeaders {
             authorization: Some(&authorization),
             super_properties: Some(&super_props),
@@ -758,8 +758,7 @@ impl RestClient {
             }
         }
 
-        let super_props =
-            build_super_props(self.build_numbers.clone(), self.client_session.clone());
+        let super_props = build_super_props(&self.build_numbers, &self.client_session, true);
         Ok(RestHeaders {
             authorization: Some(&self.authorization),
             extra,

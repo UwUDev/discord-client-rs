@@ -65,7 +65,7 @@ async fn get_client<'a>(
 
 #[tokio::main]
 async fn main() -> BoxedResult<()> {
-    let build_numbers = discord_client_utils::find_build_numbers().await?;
+    let build_numbers = discord_client_utils::phoenix::build_numbers();
 
     let raw = tokio::fs::read_to_string(INPUT_FILE)
         .await

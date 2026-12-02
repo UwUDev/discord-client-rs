@@ -1,17 +1,16 @@
 use crate::events::structs::gateway::GatewayPayload;
 use crate::utils::*;
+use crate::zstd_stream::ZstdStream;
 use crate::{BoxedError, BoxedResult};
 use discord_client_network::headers::gateway_headers;
 use discord_client_network::tungstenite::Message;
 use discord_client_network::ws::{WebSocket, WsClient};
 use discord_client_structs::parser::parse_id_from_token;
+use discord_client_structs::structs::client::{BuildNumbers, ClientSession};
 use discord_client_structs::structs::user::activity::Activity;
 use discord_client_structs::structs::user::status::StatusType;
 use discord_client_structs::structs::user::status::StatusType::Unknown;
-use discord_client_utils::{
-    CHROME_VERSION, DESKTOP_NATIVE_BUILD_NUMBER, DESKTOP_OS_SDK_VERSION, DESKTOP_OS_VERSION,
-    ELECTRON_VERSION, USER_AGENT, desktop_client_version, desktop_user_agent, find_build_numbers,
-};
+use discord_client_utils::phoenix::{NATIVE_BUILD_NUMBER, build_numbers, identify_properties};
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt, TryStreamExt};
 use serde_json::{Value, json};
@@ -20,14 +19,6 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::Mutex;
-use zlib_stream::{ZlibDecompressionError, ZlibStreamDecompressor};
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ClientMode {
-    #[default]
-    Web,
-    Desktop,
-}
 
 // shared so that reconnections resume the TLS session
 async fn open_websocket(url: String) -> BoxedResult<WebSocket> {
@@ -36,49 +27,58 @@ async fn open_websocket(url: String) -> BoxedResult<WebSocket> {
     Ok(client.connect(&url, gateway_headers()).await?.0)
 }
 
-fn gateway_url(base: &str, mode: ClientMode) -> String {
-    let encoding = match mode {
-        ClientMode::Web => "json",
-        ClientMode::Desktop => "etf",
-    };
-    format!("{base}?encoding={encoding}&v=9&compress=zlib-stream")
+fn gateway_url(base: &str) -> String {
+    format!("{base}?encoding=json&v=9&compress=zstd-stream")
 }
 
-fn decode_frame(mode: ClientMode, data: Vec<u8>) -> BoxedResult<Vec<u8>> {
-    match mode {
-        ClientMode::Web => Ok(data),
-        ClientMode::Desktop => Ok(serde_json::to_vec(&crate::etf::decode(&data)?)?),
-    }
+fn encode_frame(payload: String) -> Message {
+    Message::Text(payload.into())
 }
 
-fn encode_frame(mode: ClientMode, payload: String) -> Message {
-    match mode {
-        ClientMode::Web => Message::Text(payload.into()),
-        ClientMode::Desktop => {
-            let value: Value = serde_json::from_str(&payload).unwrap_or(Value::Null);
-            Message::Binary(crate::etf::encode(&value).into())
-        }
-    }
+fn now_millis() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
-fn identify_properties(
-    mode: ClientMode,
-    build_number: u32,
-    native_build_number: Option<u32>,
-    client_version: &str,
+const QOS_VERSION: u32 = 31;
+const NO_VOICE: &str = r#"{"op":4,"d":{"guild_id":null,"channel_id":null,"self_mute":false,"self_deaf":false,"self_video":false,"flags":2}}"#;
+
+fn create_identify(
+    token: &str,
+    capabilities: u32,
+    build: &BuildNumbers,
+    session: &ClientSession,
 ) -> String {
-    let launch_id = uuid::Uuid::new_v4();
-    match mode {
-        ClientMode::Web => format!(
-            r#"{{"os":"Windows","browser":"Chrome","device":"","device_model_name":"","system_locale":"en-US","has_client_mods":false,"browser_user_agent":"{USER_AGENT}","browser_version":"{CHROME_VERSION}","os_version":"10","referrer":"","referring_domain":"","referrer_current":"","referring_domain_current":"","release_channel":"stable","client_build_number":{build_number},"client_event_source":null,"client_launch_id":"{launch_id}","is_fast_connect":true}}"#
-        ),
-        ClientMode::Desktop => {
-            let desktop_user_agent = desktop_user_agent(client_version);
-            let native_build_number = native_build_number.unwrap_or(DESKTOP_NATIVE_BUILD_NUMBER);
-            format!(
-                r#"{{"os":"Windows","browser":"Discord Client","release_channel":"stable","client_version":"{client_version}","os_version":"{DESKTOP_OS_VERSION}","os_arch":"x64","app_arch":"x64","system_locale":"en-US","has_client_mods":false,"client_launch_id":"{launch_id}","browser_user_agent":"{desktop_user_agent}","browser_version":"{ELECTRON_VERSION}","os_sdk_version":"{DESKTOP_OS_SDK_VERSION}","client_build_number":{build_number},"native_build_number":{native_build_number},"client_event_source":null,"is_fast_connect":true}}"#
-            )
+    let d = json!({
+        "token": token,
+        "capabilities": capabilities,
+        "properties": identify_properties(build, session),
+        "presence": { "status": "unknown", "since": 0, "activities": [], "afk": false },
+        "compress": false,
+        "client_state": { "guild_versions": {} },
+        // protobuf for "client is active"
+        "qos_token": "CgIIAQ==",
+    });
+    json!({ "op": 2, "d": d }).to_string()
+}
+
+async fn read_hello(
+    rx: &mut SplitStream<WebSocket>,
+    decompress: &mut ZstdStream,
+) -> BoxedResult<u64> {
+    match rx.try_next().await? {
+        Some(Message::Binary(bin)) => {
+            let vec = decompress.decompress(&bin)?;
+            let json: Value = serde_json::from_slice(&vec)
+                .map_err(|e| BoxedError::from(format!("Failed to parse hello payload: {}", e)))?;
+            json["d"]["heartbeat_interval"]
+                .as_u64()
+                .ok_or_else(|| "No heartbeat interval".into())
         }
+        Some(Message::Close(frame)) => Err(format!("Closed before hello: {:?}", frame).into()),
+        _ => Err("No hello received".into()),
     }
 }
 
@@ -89,22 +89,14 @@ pub struct GatewayClientBuilder {
     capabilities: u32,
     client_build_number: Option<u32>,
     native_build_number: Option<u32>,
-    intents: Option<u64>,
-    mode: ClientMode,
+    client_session: Option<ClientSession>,
 }
 
 impl GatewayClientBuilder {
-    pub fn mode(mut self, mode: ClientMode) -> Self {
-        self.mode = mode;
+    // use the same session as the REST client
+    pub fn client_session(mut self, client_session: ClientSession) -> Self {
+        self.client_session = Some(client_session);
         self
-    }
-
-    pub fn web(self) -> Self {
-        self.mode(ClientMode::Web)
-    }
-
-    pub fn desktop(self) -> Self {
-        self.mode(ClientMode::Desktop)
     }
 
     pub fn automatic_reconnect(mut self, automatic_reconnect: bool) -> Self {
@@ -127,11 +119,6 @@ impl GatewayClientBuilder {
         self
     }
 
-    pub fn intents(mut self, intents: u64) -> Self {
-        self.intents = Some(intents);
-        self
-    }
-
     pub async fn connect(self) -> BoxedResult<GatewayClient> {
         GatewayClient::connect_with(self).await
     }
@@ -142,14 +129,13 @@ pub struct GatewayClient {
     pub user_id: u64,
     rx: Arc<Mutex<SplitStream<WebSocket>>>,
     tx: Arc<Mutex<SplitSink<WebSocket, Message>>>,
-    zlib_decompressor: Arc<Mutex<ZlibStreamDecompressor>>,
+    decompressor: Arc<Mutex<ZstdStream>>,
     pub heartbeat_interval: u64,
     pub session_id: Option<String>,
     pub analytics_token: Option<String>,
     pub auth_session_id_hash: Option<String>,
     resume_gateway_url: Option<String>,
     capabilities: u32,
-    intents: Option<u64>,
     build_number: u32,
     native_build_number: Option<u32>,
     last_sequence: Arc<AtomicU32>,
@@ -160,7 +146,9 @@ pub struct GatewayClient {
     pub activities: Vec<Activity>,
     pub idling_millis: u64,
     pub afk: bool,
-    mode: ClientMode,
+    client_session: ClientSession,
+    connected_at: u64,
+    last_voice_state: String,
 }
 
 impl GatewayClient {
@@ -170,28 +158,10 @@ impl GatewayClient {
         capabilities: u32,
         client_build_number: Option<u32>,
     ) -> BoxedResult<Self> {
-        Self::connect_with_intents(
-            token,
-            automatic_reconnect,
-            capabilities,
-            client_build_number,
-            None,
-        )
-        .await
-    }
-
-    pub async fn connect_with_intents(
-        token: String,
-        automatic_reconnect: bool,
-        capabilities: u32,
-        client_build_number: Option<u32>,
-        intents: Option<u64>,
-    ) -> BoxedResult<Self> {
         let mut builder = Self::builder(token)
             .automatic_reconnect(automatic_reconnect)
             .capabilities(capabilities);
         builder.client_build_number = client_build_number;
-        builder.intents = intents;
         builder.connect().await
     }
 
@@ -202,8 +172,7 @@ impl GatewayClient {
             capabilities: 1767421,
             client_build_number: None,
             native_build_number: None,
-            intents: None,
-            mode: ClientMode::Web,
+            client_session: None,
         }
     }
 
@@ -214,72 +183,30 @@ impl GatewayClient {
             capabilities,
             client_build_number,
             native_build_number,
-            intents,
-            mode,
+            client_session,
         } = builder;
         let user_id = parse_id_from_token(&token).map_err(|_| BoxedError::from("Invalid token"))?;
 
-        let build_number = match client_build_number {
-            None => find_build_numbers().await?.client_build_number,
-            Some(build_num) => build_num,
-        };
-
-        let websocket = open_websocket(gateway_url("wss://gateway.discord.gg/", mode)).await?;
-
-        let (tx, mut rx) = websocket.split();
-
-        let tx = Arc::new(Mutex::new(tx));
-
-        let message = rx.try_next().await?;
-
-        let mut decompress = ZlibStreamDecompressor::new();
-
-        let mut heartbeat_interval = 30_000;
-        if let Some(message) = message {
-            match message {
-                Message::Binary(bin) => match decompress.decompress(bin) {
-                    Ok(vec) => {
-                        let vec = decode_frame(mode, vec)?;
-                        let json: Value = serde_json::from_slice(&vec).map_err(|e| {
-                            BoxedError::from(format!("Failed to parse hello payload: {}", e))
-                        })?;
-                        match json["d"]["heartbeat_interval"].as_u64() {
-                            Some(interval) => heartbeat_interval = interval,
-                            None => return Err("No heartbeat interval".into()),
-                        }
-                    }
-                    Err(ZlibDecompressionError::NeedMoreData) => {
-                        return Err("Need more data".into());
-                    }
-                    Err(_err) => return Err("Broken frame".into()),
-                },
-                _ => {}
-            }
-        }
-
-        let intents_field = match intents {
-            Some(intents) => format!(r#","intents":{}"#, intents),
-            None => String::new(),
-        };
-
-        let client_version = match mode {
-            ClientMode::Web => "",
-            ClientMode::Desktop => desktop_client_version().await,
-        };
-
-        let identify = format!(
-            r#"{{"op":2,"d":{{"token":"{}","capabilities":{}{},"properties":{},"client_state":{{"guild_versions":{{}}}}}}}}"#,
-            token,
-            capabilities,
-            intents_field,
-            identify_properties(mode, build_number, native_build_number, client_version)
+        let client_session = client_session.unwrap_or_else(ClientSession::new);
+        let build = BuildNumbers::new(
+            client_build_number.unwrap_or(build_numbers().client_build_number),
+            Some(native_build_number.unwrap_or(NATIVE_BUILD_NUMBER)),
         );
+        let build_number = build.client_build_number;
 
-        tx.lock()
-            .await
-            .send(encode_frame(mode, identify))
+        let connected_at = now_millis();
+        let websocket = open_websocket(gateway_url("wss://gateway.discord.gg/")).await?;
+        let (mut tx, mut rx) = websocket.split();
+
+        // Phoenix does not wait for hello
+        let identify = create_identify(&token, capabilities, &build, &client_session);
+        tx.send(encode_frame(identify))
             .await
             .map_err(|e| BoxedError::from(format!("Failed to send identify: {}", e)))?;
+
+        let mut decompress = ZstdStream::new()?;
+        let heartbeat_interval = read_hello(&mut rx, &mut decompress).await?;
+        let tx = Arc::new(Mutex::new(tx));
 
         let last_sequence = Arc::new(AtomicU32::new(0));
         let heartbeat_ack = Arc::new(AtomicBool::new(true));
@@ -289,7 +216,6 @@ impl GatewayClient {
             Arc::clone(&last_sequence),
             Arc::clone(&heartbeat_ack),
             heartbeat_interval,
-            mode,
         );
 
         Ok(Self {
@@ -297,14 +223,13 @@ impl GatewayClient {
             user_id,
             rx: Arc::new(Mutex::new(rx)),
             tx,
-            zlib_decompressor: Arc::new(Mutex::new(decompress)),
+            decompressor: Arc::new(Mutex::new(decompress)),
             heartbeat_interval,
             session_id: None,
             analytics_token: None,
             auth_session_id_hash: None,
             resume_gateway_url: None,
             capabilities,
-            intents,
             build_number,
             native_build_number,
             last_sequence,
@@ -315,7 +240,9 @@ impl GatewayClient {
             activities: Vec::new(),
             idling_millis: 0,
             afk: false,
-            mode,
+            client_session,
+            connected_at,
+            last_voice_state: NO_VOICE.to_string(),
         })
     }
 
@@ -324,7 +251,6 @@ impl GatewayClient {
         last_sequence: Arc<AtomicU32>,
         heartbeat_ack: Arc<AtomicBool>,
         heartbeat_interval: u64,
-        mode: ClientMode,
     ) -> tokio::task::JoinHandle<()> {
         tokio::spawn(async move {
             let jitter = SystemTime::now()
@@ -332,32 +258,25 @@ impl GatewayClient {
                 .map(|d| d.subsec_nanos() as u64 % 1000)
                 .unwrap_or(0);
 
-            let steady = heartbeat_interval.saturating_sub(2000).max(1000);
-            let mut delay = (heartbeat_interval * jitter / 1000).clamp(1000, steady);
+            let mut delay = heartbeat_interval * jitter / 1000;
 
             loop {
                 tokio::time::sleep(tokio::time::Duration::from_millis(delay)).await;
-                delay = steady;
+                delay = heartbeat_interval;
 
                 if !heartbeat_ack.swap(false, Ordering::AcqRel) {
                     let _ = tx.lock().await.close().await;
                     break;
                 }
 
-                let d = last_sequence.load(Ordering::Relaxed);
+                let seq = match last_sequence.load(Ordering::Relaxed) {
+                    0 => None,
+                    seq => Some(seq),
+                };
+                let payload =
+                    create_op_40(seq, QOS_VERSION, true, vec!["foregrounded".to_string()]);
 
-                let payload = json!({
-                    "op": 1,
-                    "d": d
-                });
-
-                if tx
-                    .lock()
-                    .await
-                    .send(encode_frame(mode, payload.to_string()))
-                    .await
-                    .is_err()
-                {
+                if tx.lock().await.send(encode_frame(payload)).await.is_err() {
                     break;
                 }
             }
@@ -372,50 +291,28 @@ impl GatewayClient {
     }
 
     pub async fn resume(&mut self) -> BoxedResult<()> {
-        let websocket = open_websocket(gateway_url(
-            self.resume_gateway_url
-                .as_ref()
-                .ok_or("wss://gateway.discord.gg/")?,
-            self.mode,
-        ))
-        .await?;
+        let session_id = self.session_id.as_ref().ok_or("No session ID")?;
+        let url = self
+            .resume_gateway_url
+            .as_ref()
+            .ok_or("No resume gateway URL")?;
+        let sequence = self.last_sequence.load(Ordering::Relaxed);
+        let payload = create_op_6(self.token.as_str(), session_id, sequence);
 
-        let (tx, mut rx) = websocket.split();
+        let websocket =
+            open_websocket(gateway_url(&format!("{}/", url.trim_end_matches('/')))).await?;
+        let (mut tx, mut rx) = websocket.split();
+        tx.send(encode_frame(payload)).await?;
 
+        let mut decompress = ZstdStream::new()?;
+        let heartbeat_interval = read_hello(&mut rx, &mut decompress).await?;
         let tx = Arc::new(Mutex::new(tx));
-
-        let message = rx.try_next().await?;
-
-        let mut decompress = ZlibStreamDecompressor::new();
-
-        let mut heartbeat_interval = 30_000;
-        if let Some(message) = message {
-            match message {
-                Message::Binary(bin) => match decompress.decompress(bin) {
-                    Ok(vec) => {
-                        let vec = decode_frame(self.mode, vec)?;
-                        let json: Value = serde_json::from_slice(&vec).map_err(|e| {
-                            BoxedError::from(format!("Failed to parse hello payload: {}", e))
-                        })?;
-                        match json["d"]["heartbeat_interval"].as_u64() {
-                            Some(interval) => heartbeat_interval = interval,
-                            None => return Err("No heartbeat interval".into()),
-                        }
-                    }
-                    Err(ZlibDecompressionError::NeedMoreData) => {
-                        return Err("Need more data".into());
-                    }
-                    Err(_err) => return Err("Broken frame".into()),
-                },
-                _ => {}
-            }
-        }
 
         self.teardown_connection().await;
 
         self.tx = tx;
         self.rx = Arc::new(Mutex::new(rx));
-        self.zlib_decompressor = Arc::new(Mutex::new(decompress));
+        self.decompressor = Arc::new(Mutex::new(decompress));
         self.heartbeat_interval = heartbeat_interval;
         self.heartbeat_ack = Arc::new(AtomicBool::new(true));
         self.heartbeat_handle = Some(Self::spawn_heartbeat(
@@ -423,19 +320,7 @@ impl GatewayClient {
             Arc::clone(&self.last_sequence),
             Arc::clone(&self.heartbeat_ack),
             heartbeat_interval,
-            self.mode,
         ));
-
-        let session_id = self.session_id.as_ref().ok_or("No session ID")?;
-        let sequence = self.last_sequence.load(Ordering::Relaxed);
-
-        let payload = create_op_6(self.token.as_str(), session_id, sequence);
-
-        self.tx
-            .lock()
-            .await
-            .send(encode_frame(self.mode, payload))
-            .await?;
         Ok(())
     }
 
@@ -468,7 +353,14 @@ impl GatewayClient {
                 }
             };
 
-            let message = message?;
+            let message = match message {
+                Ok(message) => message,
+                Err(_) if self.automatic_reconnect => {
+                    self.resume_or_reconnect().await?;
+                    continue;
+                }
+                Err(e) => return Err(e.into()),
+            };
 
             match message {
                 Message::Text(text) => {
@@ -478,13 +370,11 @@ impl GatewayClient {
                     return Ok(crate::events::parse_gateway_payload(payload)?);
                 }
                 Message::Binary(bin) => {
-                    let mut decompress = self.zlib_decompressor.lock().await;
+                    let mut decompress = self.decompressor.lock().await;
 
-                    let vec = match decompress.decompress(bin) {
+                    let vec = match decompress.decompress(&bin) {
                         Ok(vec) => vec,
-                        Err(ZlibDecompressionError::NeedMoreData) => continue,
-                        Err(_err) => {
-                            *decompress = ZlibStreamDecompressor::new();
+                        Err(_) => {
                             drop(decompress);
                             if self.automatic_reconnect {
                                 self.reconnect().await?;
@@ -493,7 +383,6 @@ impl GatewayClient {
                             return Err("Broken frame".into());
                         }
                     };
-                    let vec = decode_frame(self.mode, vec)?;
                     let text = String::from_utf8(vec)
                         .map_err(|e| BoxedError::from(format!("Invalid utf8 payload: {}", e)))?;
 
@@ -539,6 +428,12 @@ impl GatewayClient {
                             self.auth_session_id_hash = Some(ready.auth_session_id_hash.clone());
                             self.resume_gateway_url = Some(ready.resume_gateway_url.clone());
                             self.heartbeat_ack.store(true, Ordering::Release);
+                            drop(decompress);
+                            self.after_ready().await?;
+                        }
+                        crate::events::Event::Resumed(_) => {
+                            drop(decompress);
+                            self.after_resumed().await?;
                         }
                         crate::events::Event::HeartbeatAck(_) => {
                             self.heartbeat_ack.store(true, Ordering::Release);
@@ -583,6 +478,31 @@ impl GatewayClient {
         }
     }
 
+    async fn after_ready(&mut self) -> BoxedResult<()> {
+        self.last_voice_state = NO_VOICE.to_string();
+        self.send_text(create_op_41(
+            self.connected_at,
+            &self.client_session.client_heartbeat_session_id.to_string(),
+            &self.client_session.client_launch_id.to_string(),
+        ))
+        .await?;
+        self.send_text(NO_VOICE.to_string()).await
+    }
+
+    async fn after_resumed(&mut self) -> BoxedResult<()> {
+        self.send_text(self.last_voice_state.clone()).await?;
+        if self.status != Unknown {
+            self.send_text(create_op_3(
+                self.idling_millis,
+                self.activities.clone(),
+                self.status,
+                self.afk,
+            ))
+            .await?;
+        }
+        Ok(())
+    }
+
     pub async fn graceful_shutdown(&mut self) -> BoxedResult<()> {
         if let Some(handle) = self.heartbeat_handle.take() {
             handle.abort();
@@ -600,8 +520,7 @@ impl GatewayClient {
             capabilities: self.capabilities,
             client_build_number: Some(self.build_number),
             native_build_number: self.native_build_number,
-            intents: self.intents,
-            mode: self.mode,
+            client_session: Some(self.client_session.clone()),
         })
         .await?;
         new_client.status = self.status.clone();
@@ -621,22 +540,14 @@ impl GatewayClient {
     ) -> BoxedResult<()> {
         let payload = create_op_14(guild_id, channels, true, false, true);
 
-        self.tx
-            .lock()
-            .await
-            .send(encode_frame(self.mode, payload))
-            .await?;
+        self.tx.lock().await.send(encode_frame(payload)).await?;
         Ok(())
     }
 
     pub async fn bulk_guild_subscribe(&mut self, guild_ids: Vec<u64>) -> BoxedResult<()> {
         let payload = create_op_37(guild_ids);
 
-        self.tx
-            .lock()
-            .await
-            .send(encode_frame(self.mode, payload))
-            .await?;
+        self.tx.lock().await.send(encode_frame(payload)).await?;
         Ok(())
     }
 
@@ -649,12 +560,9 @@ impl GatewayClient {
         self_video: Option<bool>,
     ) -> BoxedResult<()> {
         let payload = create_op_4(guild_id, channel_id, self_mute, self_deaf, self_video);
+        self.last_voice_state = payload.clone();
 
-        self.tx
-            .lock()
-            .await
-            .send(encode_frame(self.mode, payload))
-            .await?;
+        self.tx.lock().await.send(encode_frame(payload)).await?;
         Ok(())
     }
 
@@ -667,64 +575,40 @@ impl GatewayClient {
     ) -> BoxedResult<()> {
         let payload = create_op_18(stream_type, guild_id, channel_id, preferred_region);
 
-        self.tx
-            .lock()
-            .await
-            .send(encode_frame(self.mode, payload))
-            .await?;
+        self.tx.lock().await.send(encode_frame(payload)).await?;
         Ok(())
     }
 
     pub async fn delete_stream(&mut self, stream_key: &str) -> BoxedResult<()> {
         let payload = create_stream_key_op(19, stream_key);
 
-        self.tx
-            .lock()
-            .await
-            .send(encode_frame(self.mode, payload))
-            .await?;
+        self.tx.lock().await.send(encode_frame(payload)).await?;
         Ok(())
     }
 
     pub async fn watch_stream(&mut self, stream_key: &str) -> BoxedResult<()> {
         let payload = create_stream_key_op(20, stream_key);
 
-        self.tx
-            .lock()
-            .await
-            .send(encode_frame(self.mode, payload))
-            .await?;
+        self.tx.lock().await.send(encode_frame(payload)).await?;
         Ok(())
     }
 
     pub async fn ping_stream_server(&mut self, stream_key: &str) -> BoxedResult<()> {
         let payload = create_stream_key_op(21, stream_key);
 
-        self.tx
-            .lock()
-            .await
-            .send(encode_frame(self.mode, payload))
-            .await?;
+        self.tx.lock().await.send(encode_frame(payload)).await?;
         Ok(())
     }
 
     pub async fn set_stream_paused(&mut self, stream_key: &str, paused: bool) -> BoxedResult<()> {
         let payload = create_op_22(stream_key, paused);
 
-        self.tx
-            .lock()
-            .await
-            .send(encode_frame(self.mode, payload))
-            .await?;
+        self.tx.lock().await.send(encode_frame(payload)).await?;
         Ok(())
     }
 
     async fn send_text(&mut self, payload: String) -> BoxedResult<()> {
-        self.tx
-            .lock()
-            .await
-            .send(encode_frame(self.mode, payload))
-            .await?;
+        self.tx.lock().await.send(encode_frame(payload)).await?;
         Ok(())
     }
 
@@ -841,11 +725,7 @@ impl GatewayClient {
     pub async fn request_channel_statuses(&mut self, guild_id: u64) -> BoxedResult<()> {
         let payload = create_op_36(guild_id);
 
-        self.tx
-            .lock()
-            .await
-            .send(encode_frame(self.mode, payload))
-            .await?;
+        self.tx.lock().await.send(encode_frame(payload)).await?;
         Ok(())
     }
 
@@ -856,11 +736,7 @@ impl GatewayClient {
     ) -> BoxedResult<()> {
         let payload = create_op_34(guild_id, channel_ids);
 
-        self.tx
-            .lock()
-            .await
-            .send(encode_frame(self.mode, payload))
-            .await?;
+        self.tx.lock().await.send(encode_frame(payload)).await?;
         Ok(())
     }
 
@@ -873,11 +749,7 @@ impl GatewayClient {
     ) -> BoxedResult<()> {
         let payload = create_op_35(guild_id, query, continuation_token, nonce);
 
-        self.tx
-            .lock()
-            .await
-            .send(encode_frame(self.mode, payload))
-            .await?;
+        self.tx.lock().await.send(encode_frame(payload)).await?;
         Ok(())
     }
 
@@ -898,11 +770,7 @@ impl GatewayClient {
 
         let payload = create_op_8(guild_id, query, limit, presences, user_ids, nonce);
 
-        self.tx
-            .lock()
-            .await
-            .send(encode_frame(self.mode, payload))
-            .await?;
+        self.tx.lock().await.send(encode_frame(payload)).await?;
         Ok(())
     }
 
@@ -913,22 +781,14 @@ impl GatewayClient {
     ) -> BoxedResult<()> {
         let payload = create_op_29(target_session_id, payload);
 
-        self.tx
-            .lock()
-            .await
-            .send(encode_frame(self.mode, payload))
-            .await?;
+        self.tx.lock().await.send(encode_frame(payload)).await?;
         Ok(())
     }
 
     pub async fn request_soundboard_sounds(&mut self, guild_ids: Vec<u64>) -> BoxedResult<()> {
         let payload = create_op_31(guild_ids);
 
-        self.tx
-            .lock()
-            .await
-            .send(encode_frame(self.mode, payload))
-            .await?;
+        self.tx.lock().await.send(encode_frame(payload)).await?;
         Ok(())
     }
 
@@ -942,11 +802,7 @@ impl GatewayClient {
 
         println!("Payload: {}", payload);
 
-        self.tx
-            .lock()
-            .await
-            .send(encode_frame(self.mode, payload))
-            .await?;
+        self.tx.lock().await.send(encode_frame(payload)).await?;
         Ok(())
     }
 
@@ -974,5 +830,30 @@ impl GatewayClient {
     pub async fn clear_game_activity(&mut self) -> BoxedResult<()> {
         let status = self.background_status();
         self.send_text(create_game_presence(status, None)).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn identify_matches_phoenix() {
+        let identify = create_identify("token", 1767421, &build_numbers(), &ClientSession::new());
+        let json: Value = serde_json::from_str(&identify).unwrap();
+        let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+        assert_eq!(keys(&json), ["op", "d"]);
+        assert_eq!(
+            keys(&json["d"]).join(" "),
+            "token capabilities properties presence compress client_state qos_token"
+        );
+        assert_eq!(
+            keys(&json["d"]["properties"]).join(" "),
+            "os browser release_channel client_version os_version os_version_is_release os_arch \
+             app_arch system_locale has_client_mods design_id client_launch_id browser_user_agent \
+             browser_version window_manager distro runtime_environment display_server \
+             client_build_number native_build_number client_event_source launch_signature \
+             client_heartbeat_session_id client_app_state is_fast_connect gateway_connect_reasons"
+        );
     }
 }
