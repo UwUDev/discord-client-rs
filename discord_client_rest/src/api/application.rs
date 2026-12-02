@@ -1,5 +1,5 @@
 use crate::BoxedResult;
-use crate::rest::{RequestProperties, RestClient};
+use crate::rest::RestClient;
 use discord_client_structs::structs::application::detectable::{
     DetectableApplication, DetectableExclusions,
 };
@@ -11,9 +11,7 @@ pub struct ApplicationRest<'a> {
 
 impl<'a> ApplicationRest<'a> {
     async fn home_get(&self, path: &str) -> BoxedResult<Value> {
-        self.client
-            .get::<Value>(path, None, Some(RequestProperties::home()))
-            .await
+        self.client.get::<Value>(path, None, None).await
     }
 
     pub async fn get_applications(&self) -> BoxedResult<Value> {
@@ -42,11 +40,7 @@ impl<'a> ApplicationRest<'a> {
         );
 
         self.client
-            .get(
-                "applications/public",
-                Some(query),
-                Some(RequestProperties::home()),
-            )
+            .get("applications/public", Some(query), None)
             .await
     }
 
@@ -62,11 +56,7 @@ impl<'a> ApplicationRest<'a> {
 
     pub async fn get_guild_applications(&self, guild_id: u64) -> BoxedResult<Value> {
         self.client
-            .get::<Value>(
-                &format!("guilds/{}/applications", guild_id),
-                None,
-                Some(RequestProperties::guild(guild_id)),
-            )
+            .get::<Value>(&format!("guilds/{}/applications", guild_id), None, None)
             .await
     }
 
@@ -76,28 +66,18 @@ impl<'a> ApplicationRest<'a> {
     }
 
     pub async fn get_detectable_games(&self) -> BoxedResult<Vec<DetectableApplication>> {
-        self.client
-            .get("games/detectable", None, Some(RequestProperties::home()))
-            .await
+        self.client.get("games/detectable", None, None).await
     }
 
     pub async fn get_detectable_non_games(&self) -> BoxedResult<Vec<DetectableApplication>> {
         self.client
-            .get(
-                "applications/non-games/detectable",
-                None,
-                Some(RequestProperties::home()),
-            )
+            .get("applications/non-games/detectable", None, None)
             .await
     }
 
     pub async fn get_detectable_exclusions(&self) -> BoxedResult<DetectableExclusions> {
         self.client
-            .get(
-                "games/detectable/exclusions",
-                None,
-                Some(RequestProperties::home()),
-            )
+            .get("games/detectable/exclusions", None, None)
             .await
     }
 }

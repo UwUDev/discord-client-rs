@@ -16,7 +16,7 @@ impl<'a> GroupRest<'a> {
           "recipients": user_ids.iter().map(|id| id.to_string()).collect::<Vec<String>>(),
         });
 
-        let props = RequestProperties::home().with_context(NewGroupDmContext);
+        let props = RequestProperties::default().with_context(NewGroupDmContext);
 
         self.client
             .post::<Channel, Value>(&path, Some(payload), Some(props))
@@ -26,21 +26,13 @@ impl<'a> GroupRest<'a> {
     pub async fn add_user_to_group(&self, channel_id: u64, user_id: u64) -> BoxedResult<()> {
         let path = format!("users/@me/channels/{}/recipients/{}", channel_id, user_id);
 
-        let props = RequestProperties::dm_channel(channel_id);
-
-        self.client
-            .put::<_, _>(&path, None::<&()>, Some(props))
-            .await
+        self.client.put::<_, _>(&path, None::<&()>, None).await
     }
 
     pub async fn kick_user_from_group(&self, channel_id: u64, user_id: u64) -> BoxedResult<()> {
         let path = format!("channels/{}/recipients/{}", channel_id, user_id);
 
-        let props = RequestProperties::dm_channel(channel_id);
-
-        self.client
-            .delete::<_, _>(&path, None::<&()>, Some(props))
-            .await
+        self.client.delete::<_, _>(&path, None::<&()>, None).await
     }
 
     pub async fn transfer_group_ownership(
@@ -54,10 +46,8 @@ impl<'a> GroupRest<'a> {
           "owner": user_id.to_string(),
         });
 
-        let props = RequestProperties::dm_channel(channel_id);
-
         self.client
-            .put::<Channel, _>(&path, Some(payload), Some(props))
+            .put::<Channel, _>(&path, Some(payload), None)
             .await
     }
 
@@ -68,10 +58,8 @@ impl<'a> GroupRest<'a> {
           "name": name,
         });
 
-        let props = RequestProperties::dm_channel(channel_id);
-
         self.client
-            .patch::<Channel, _>(&path, Some(payload), Some(props))
+            .patch::<Channel, _>(&path, Some(payload), None)
             .await
     }
 
@@ -80,10 +68,8 @@ impl<'a> GroupRest<'a> {
     pub async fn leave_group(&self, channel_id: u64, silent: bool) -> BoxedResult<Channel> {
         let path = format!("channels/{}?silent={}", channel_id, silent);
 
-        let props = RequestProperties::dm_channel(channel_id);
-
         self.client
-            .delete::<Channel, _>(&path, None::<&()>, Some(props))
+            .delete::<Channel, _>(&path, None::<&()>, None)
             .await
     }
 }

@@ -1,5 +1,5 @@
 use crate::api::channel::ChannelRest;
-use crate::rest::{RequestProperties, RestClient};
+use crate::rest::RestClient;
 use crate::{BoxedResult, MAX_ICON_SIZE};
 use discord_client_structs::structs::guild::Guild;
 use discord_client_structs::structs::guild::create::CreateGuild;
@@ -41,10 +41,8 @@ impl<'a> GuildRest<'a> {
 
         let path = "guilds";
 
-        let props = RequestProperties::home();
-
         self.client
-            .post::<Guild, CreateGuild>(&path, Some(create_guild), Some(props))
+            .post::<Guild, CreateGuild>(&path, Some(create_guild), None)
             .await
     }
 
@@ -52,9 +50,7 @@ impl<'a> GuildRest<'a> {
         let guild_id = self.gid()?;
         let path = format!("guilds/{}", guild_id);
 
-        self.client
-            .delete(&path, None::<&()>, Some(RequestProperties::guild(guild_id)))
-            .await
+        self.client.delete(&path, None::<&()>, None).await
     }
 
     pub async fn get(&self, with_counts: bool) -> BoxedResult<Guild> {
@@ -64,27 +60,21 @@ impl<'a> GuildRest<'a> {
         let mut query = HashMap::new();
         query.insert("with_counts".to_string(), with_counts.to_string());
 
-        self.client
-            .get(&path, Some(query), Some(RequestProperties::guild(guild_id)))
-            .await
+        self.client.get(&path, Some(query), None).await
     }
 
     pub async fn get_basic(&self) -> BoxedResult<Value> {
         let guild_id = self.gid()?;
         let path = format!("guilds/{}/basic", guild_id);
 
-        self.client
-            .get::<Value>(&path, None, Some(RequestProperties::guild(guild_id)))
-            .await
+        self.client.get::<Value>(&path, None, None).await
     }
 
     pub async fn get_preview(&self) -> BoxedResult<Value> {
         let guild_id = self.gid()?;
         let path = format!("guilds/{}/preview", guild_id);
 
-        self.client
-            .get::<Value>(&path, None, Some(RequestProperties::guild(guild_id)))
-            .await
+        self.client.get::<Value>(&path, None, None).await
     }
 
     pub async fn modify(&self, guild: Value) -> BoxedResult<Guild> {
@@ -92,7 +82,7 @@ impl<'a> GuildRest<'a> {
         let path = format!("guilds/{}", guild_id);
 
         self.client
-            .patch::<Guild, Value>(&path, Some(guild), Some(RequestProperties::guild(guild_id)))
+            .patch::<Guild, Value>(&path, Some(guild), None)
             .await
     }
 
@@ -100,9 +90,7 @@ impl<'a> GuildRest<'a> {
         let guild_id = self.gid()?;
         let path = format!("guilds/{}/members/{}", guild_id, user_id);
 
-        self.client
-            .get::<Member>(&path, None, Some(RequestProperties::guild(guild_id)))
-            .await
+        self.client.get::<Member>(&path, None, None).await
     }
 
     pub async fn list_members(&self, limit: u16, after: Option<u64>) -> BoxedResult<Vec<Member>> {
@@ -116,7 +104,7 @@ impl<'a> GuildRest<'a> {
         }
 
         self.client
-            .get::<Vec<Member>>(&path, Some(query), Some(RequestProperties::guild(guild_id)))
+            .get::<Vec<Member>>(&path, Some(query), None)
             .await
     }
 
@@ -124,9 +112,7 @@ impl<'a> GuildRest<'a> {
         let guild_id = self.gid()?;
         let path = format!("users/@me/guilds/{}/member", guild_id);
 
-        self.client
-            .get::<Member>(&path, None, Some(RequestProperties::guild(guild_id)))
-            .await
+        self.client.get::<Member>(&path, None, None).await
     }
 
     pub async fn modify_member(&self, user_id: u64, member: Value) -> BoxedResult<Member> {
@@ -134,11 +120,7 @@ impl<'a> GuildRest<'a> {
         let path = format!("guilds/{}/members/{}", guild_id, user_id);
 
         self.client
-            .patch::<Member, Value>(
-                &path,
-                Some(member),
-                Some(RequestProperties::guild(guild_id)),
-            )
+            .patch::<Member, Value>(&path, Some(member), None)
             .await
     }
 
@@ -147,11 +129,7 @@ impl<'a> GuildRest<'a> {
         let path = format!("guilds/{}/members/@me", guild_id);
 
         self.client
-            .patch::<Member, Value>(
-                &path,
-                Some(member),
-                Some(RequestProperties::guild(guild_id)),
-            )
+            .patch::<Member, Value>(&path, Some(member), None)
             .await
     }
 
@@ -162,7 +140,7 @@ impl<'a> GuildRest<'a> {
         let body = json!({ "nick": nick });
 
         self.client
-            .patch::<Member, Value>(&path, Some(body), Some(RequestProperties::guild(guild_id)))
+            .patch::<Member, Value>(&path, Some(body), None)
             .await
     }
 
@@ -170,27 +148,21 @@ impl<'a> GuildRest<'a> {
         let guild_id = self.gid()?;
         let path = format!("guilds/{}/members/{}/roles/{}", guild_id, user_id, role_id);
 
-        self.client
-            .put::<(), ()>(&path, None::<()>, Some(RequestProperties::guild(guild_id)))
-            .await
+        self.client.put::<(), ()>(&path, None::<()>, None).await
     }
 
     pub async fn remove_member_role(&self, user_id: u64, role_id: u64) -> BoxedResult<()> {
         let guild_id = self.gid()?;
         let path = format!("guilds/{}/members/{}/roles/{}", guild_id, user_id, role_id);
 
-        self.client
-            .delete::<(), ()>(&path, None::<()>, Some(RequestProperties::guild(guild_id)))
-            .await
+        self.client.delete::<(), ()>(&path, None::<()>, None).await
     }
 
     pub async fn remove_member(&self, user_id: u64) -> BoxedResult<()> {
         let guild_id = self.gid()?;
         let path = format!("guilds/{}/members/{}", guild_id, user_id);
 
-        self.client
-            .delete::<(), ()>(&path, None::<()>, Some(RequestProperties::guild(guild_id)))
-            .await
+        self.client.delete::<(), ()>(&path, None::<()>, None).await
     }
 
     pub async fn get_bans(
@@ -211,18 +183,14 @@ impl<'a> GuildRest<'a> {
             query.insert("after".to_string(), after.to_string());
         }
 
-        self.client
-            .get(&path, Some(query), Some(RequestProperties::guild(guild_id)))
-            .await
+        self.client.get(&path, Some(query), None).await
     }
 
     pub async fn get_ban(&self, user_id: u64) -> BoxedResult<Value> {
         let guild_id = self.gid()?;
         let path = format!("guilds/{}/bans/{}", guild_id, user_id);
 
-        self.client
-            .get::<Value>(&path, None, Some(RequestProperties::guild(guild_id)))
-            .await
+        self.client.get::<Value>(&path, None, None).await
     }
 
     pub async fn search_bans(&self, query: String, limit: u16) -> BoxedResult<Vec<Value>> {
@@ -233,9 +201,7 @@ impl<'a> GuildRest<'a> {
         map.insert("query".to_string(), query);
         map.insert("limit".to_string(), limit.to_string());
 
-        self.client
-            .get(&path, Some(map), Some(RequestProperties::guild(guild_id)))
-            .await
+        self.client.get(&path, Some(map), None).await
     }
 
     pub async fn create_ban(&self, user_id: u64, delete_message_seconds: u32) -> BoxedResult<()> {
@@ -244,18 +210,14 @@ impl<'a> GuildRest<'a> {
 
         let body = json!({ "delete_message_seconds": delete_message_seconds });
 
-        self.client
-            .put::<(), Value>(&path, Some(body), Some(RequestProperties::guild(guild_id)))
-            .await
+        self.client.put::<(), Value>(&path, Some(body), None).await
     }
 
     pub async fn delete_ban(&self, user_id: u64) -> BoxedResult<()> {
         let guild_id = self.gid()?;
         let path = format!("guilds/{}/bans/{}", guild_id, user_id);
 
-        self.client
-            .delete::<(), ()>(&path, None::<()>, Some(RequestProperties::guild(guild_id)))
-            .await
+        self.client.delete::<(), ()>(&path, None::<()>, None).await
     }
 
     pub async fn bulk_ban(
@@ -272,7 +234,7 @@ impl<'a> GuildRest<'a> {
         });
 
         self.client
-            .post::<Value, Value>(&path, Some(body), Some(RequestProperties::guild(guild_id)))
+            .post::<Value, Value>(&path, Some(body), None)
             .await
     }
 
@@ -280,36 +242,28 @@ impl<'a> GuildRest<'a> {
         let guild_id = self.gid()?;
         let path = format!("guilds/{}/roles", guild_id);
 
-        self.client
-            .get::<Vec<Role>>(&path, None, Some(RequestProperties::guild(guild_id)))
-            .await
+        self.client.get::<Vec<Role>>(&path, None, None).await
     }
 
     pub async fn get_role(&self, role_id: u64) -> BoxedResult<Role> {
         let guild_id = self.gid()?;
         let path = format!("guilds/{}/roles/{}", guild_id, role_id);
 
-        self.client
-            .get::<Role>(&path, None, Some(RequestProperties::guild(guild_id)))
-            .await
+        self.client.get::<Role>(&path, None, None).await
     }
 
     pub async fn get_role_member_counts(&self) -> BoxedResult<Value> {
         let guild_id = self.gid()?;
         let path = format!("guilds/{}/roles/member-counts", guild_id);
 
-        self.client
-            .get::<Value>(&path, None, Some(RequestProperties::guild(guild_id)))
-            .await
+        self.client.get::<Value>(&path, None, None).await
     }
 
     pub async fn get_role_member_ids(&self, role_id: u64) -> BoxedResult<Vec<String>> {
         let guild_id = self.gid()?;
         let path = format!("guilds/{}/roles/{}/member-ids", guild_id, role_id);
 
-        self.client
-            .get::<Vec<String>>(&path, None, Some(RequestProperties::guild(guild_id)))
-            .await
+        self.client.get::<Vec<String>>(&path, None, None).await
     }
 
     pub async fn create_role(&self, role: Value) -> BoxedResult<Role> {
@@ -317,7 +271,7 @@ impl<'a> GuildRest<'a> {
         let path = format!("guilds/{}/roles", guild_id);
 
         self.client
-            .post::<Role, Value>(&path, Some(role), Some(RequestProperties::guild(guild_id)))
+            .post::<Role, Value>(&path, Some(role), None)
             .await
     }
 
@@ -326,7 +280,7 @@ impl<'a> GuildRest<'a> {
         let path = format!("guilds/{}/roles/{}", guild_id, role_id);
 
         self.client
-            .patch::<Role, Value>(&path, Some(role), Some(RequestProperties::guild(guild_id)))
+            .patch::<Role, Value>(&path, Some(role), None)
             .await
     }
 
@@ -335,11 +289,7 @@ impl<'a> GuildRest<'a> {
         let path = format!("guilds/{}/roles", guild_id);
 
         self.client
-            .patch::<Vec<Role>, Value>(
-                &path,
-                Some(positions),
-                Some(RequestProperties::guild(guild_id)),
-            )
+            .patch::<Vec<Role>, Value>(&path, Some(positions), None)
             .await
     }
 
@@ -352,7 +302,7 @@ impl<'a> GuildRest<'a> {
         });
 
         self.client
-            .patch::<Value, Value>(&path, Some(body), Some(RequestProperties::guild(guild_id)))
+            .patch::<Value, Value>(&path, Some(body), None)
             .await
     }
 
@@ -360,9 +310,7 @@ impl<'a> GuildRest<'a> {
         let guild_id = self.gid()?;
         let path = format!("guilds/{}/roles/{}", guild_id, role_id);
 
-        self.client
-            .delete::<(), ()>(&path, None::<()>, Some(RequestProperties::guild(guild_id)))
-            .await
+        self.client.delete::<(), ()>(&path, None::<()>, None).await
     }
 
     pub async fn get_prune(&self, days: u8) -> BoxedResult<Value> {
@@ -372,9 +320,7 @@ impl<'a> GuildRest<'a> {
         let mut query = HashMap::new();
         query.insert("days".to_string(), days.to_string());
 
-        self.client
-            .get(&path, Some(query), Some(RequestProperties::guild(guild_id)))
-            .await
+        self.client.get(&path, Some(query), None).await
     }
 
     pub async fn prune(&self, days: u8, compute_prune_count: bool) -> BoxedResult<Value> {
@@ -387,7 +333,7 @@ impl<'a> GuildRest<'a> {
         });
 
         self.client
-            .post::<Value, Value>(&path, Some(body), Some(RequestProperties::guild(guild_id)))
+            .post::<Value, Value>(&path, Some(body), None)
             .await
     }
 
@@ -395,18 +341,14 @@ impl<'a> GuildRest<'a> {
         let guild_id = self.gid()?;
         let path = format!("guilds/{}/vanity-url", guild_id);
 
-        self.client
-            .get::<Value>(&path, None, Some(RequestProperties::guild(guild_id)))
-            .await
+        self.client.get::<Value>(&path, None, None).await
     }
 
     pub async fn get_widget_settings(&self) -> BoxedResult<Value> {
         let guild_id = self.gid()?;
         let path = format!("guilds/{}/widget", guild_id);
 
-        self.client
-            .get::<Value>(&path, None, Some(RequestProperties::guild(guild_id)))
-            .await
+        self.client.get::<Value>(&path, None, None).await
     }
 
     pub async fn modify_widget(&self, widget: Value) -> BoxedResult<Value> {
@@ -414,11 +356,7 @@ impl<'a> GuildRest<'a> {
         let path = format!("guilds/{}/widget", guild_id);
 
         self.client
-            .patch::<Value, Value>(
-                &path,
-                Some(widget),
-                Some(RequestProperties::guild(guild_id)),
-            )
+            .patch::<Value, Value>(&path, Some(widget), None)
             .await
     }
 
@@ -426,18 +364,14 @@ impl<'a> GuildRest<'a> {
         let guild_id = self.gid()?;
         let path = format!("guilds/{}/widget.json", guild_id);
 
-        self.client
-            .get::<Value>(&path, None, Some(RequestProperties::guild(guild_id)))
-            .await
+        self.client.get::<Value>(&path, None, None).await
     }
 
     pub async fn get_welcome_screen(&self) -> BoxedResult<Value> {
         let guild_id = self.gid()?;
         let path = format!("guilds/{}/welcome-screen", guild_id);
 
-        self.client
-            .get::<Value>(&path, None, Some(RequestProperties::guild(guild_id)))
-            .await
+        self.client.get::<Value>(&path, None, None).await
     }
 
     pub async fn modify_welcome_screen(&self, welcome_screen: Value) -> BoxedResult<Value> {
@@ -445,11 +379,7 @@ impl<'a> GuildRest<'a> {
         let path = format!("guilds/{}/welcome-screen", guild_id);
 
         self.client
-            .patch::<Value, Value>(
-                &path,
-                Some(welcome_screen),
-                Some(RequestProperties::guild(guild_id)),
-            )
+            .patch::<Value, Value>(&path, Some(welcome_screen), None)
             .await
     }
 
@@ -457,43 +387,33 @@ impl<'a> GuildRest<'a> {
         let guild_id = self.gid()?;
         let path = format!("guilds/{}/onboarding", guild_id);
 
-        self.client
-            .get::<Value>(&path, None, Some(RequestProperties::guild(guild_id)))
-            .await
+        self.client.get::<Value>(&path, None, None).await
     }
 
     pub async fn get_new_member_welcome(&self) -> BoxedResult<Value> {
         let guild_id = self.gid()?;
         let path = format!("guilds/{}/new-member-welcome", guild_id);
 
-        self.client
-            .get::<Value>(&path, None, Some(RequestProperties::guild(guild_id)))
-            .await
+        self.client.get::<Value>(&path, None, None).await
     }
 
     pub async fn get_user_guilds(client: &RestClient) -> BoxedResult<Value> {
         let path = "users/@me/guilds";
 
-        let props = RequestProperties::home();
-
-        client.get::<Value>(&path, None, Some(props)).await
+        client.get::<Value>(&path, None, None).await
     }
 
     pub async fn get_join_request_guilds(client: &RestClient) -> BoxedResult<Value> {
         let path = "users/@me/join-request-guilds";
 
-        let props = RequestProperties::home();
-
-        client.get::<Value>(&path, None, Some(props)).await
+        client.get::<Value>(&path, None, None).await
     }
 
     pub async fn get_member_verification(&self) -> BoxedResult<Value> {
         let guild_id = self.gid()?;
         let path = format!("guilds/{}/member-verification", guild_id);
 
-        self.client
-            .get::<Value>(&path, None, Some(RequestProperties::guild(guild_id)))
-            .await
+        self.client.get::<Value>(&path, None, None).await
     }
 
     pub async fn get_channels(
@@ -502,18 +422,14 @@ impl<'a> GuildRest<'a> {
         let guild_id = self.gid()?;
         let path = format!("guilds/{}/channels", guild_id);
 
-        self.client
-            .get(&path, None, Some(RequestProperties::guild(guild_id)))
-            .await
+        self.client.get(&path, None, None).await
     }
 
     pub async fn get_active_threads(&self) -> BoxedResult<Value> {
         let guild_id = self.gid()?;
         let path = format!("guilds/{}/threads/active", guild_id);
 
-        self.client
-            .get::<Value>(&path, None, Some(RequestProperties::guild(guild_id)))
-            .await
+        self.client.get::<Value>(&path, None, None).await
     }
 
     pub async fn modify_channel_positions(&self, positions: Value) -> BoxedResult<()> {
@@ -521,11 +437,7 @@ impl<'a> GuildRest<'a> {
         let path = format!("guilds/{}/channels", guild_id);
 
         self.client
-            .patch::<(), Value>(
-                &path,
-                Some(positions),
-                Some(RequestProperties::guild(guild_id)),
-            )
+            .patch::<(), Value>(&path, Some(positions), None)
             .await
     }
 
@@ -536,9 +448,7 @@ impl<'a> GuildRest<'a> {
 
         let path = format!("users/@me/guilds/{}", self.guild_id.unwrap());
 
-        let props = RequestProperties::guild(self.guild_id.unwrap());
-
-        self.client.delete(&path, None::<&()>, Some(props)).await
+        self.client.delete(&path, None::<&()>, None).await
     }
 
     pub async fn search_guild_messages(
@@ -548,14 +458,7 @@ impl<'a> GuildRest<'a> {
         let guild_id = self.gid()?;
         let path = format!("guilds/{}/messages/search", guild_id);
 
-        let value: Value = self
-            .client
-            .get(
-                &path,
-                Some(query.to_map()),
-                Some(RequestProperties::guild(guild_id)),
-            )
-            .await?;
+        let value: Value = self.client.get(&path, Some(query.to_map()), None).await?;
 
         let analytics_id = value
             .get("analytics_id")
@@ -594,11 +497,7 @@ impl<'a> GuildRest<'a> {
         let path = format!("guilds/{}/audit-logs", guild_id);
 
         self.client
-            .get::<AuditLog>(
-                &path,
-                Some(query.to_map()),
-                Some(RequestProperties::guild(guild_id)),
-            )
+            .get::<AuditLog>(&path, Some(query.to_map()), None)
             .await
     }
 }

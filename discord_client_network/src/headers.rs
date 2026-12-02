@@ -2,7 +2,8 @@ use reqwest::header::{HeaderMap, HeaderName, HeaderValue, InvalidHeaderValue};
 
 pub const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) discord/0.0.120 Chrome/148.0.7778.97 Electron/42.7.1 Safari/537.36";
 pub const ORIGIN: &str = "https://discord.com";
-pub const DEFAULT_REFERER: &str = "https://discord.com/channels/@me";
+// Phoenix never changes it
+pub const REFERER: &str = "https://discord.com/channels/@me";
 const ACCEPT_LANGUAGE: &str = "en-US,en;q=0.9";
 
 fn set(
@@ -24,7 +25,6 @@ pub struct RestHeaders<'a> {
     pub super_properties: Option<&'a str>,
     pub locale: Option<&'a str>,
     pub timezone: Option<&'a str>,
-    pub referer: Option<&'a str>,
 }
 
 impl RestHeaders<'_> {
@@ -39,11 +39,7 @@ impl RestHeaders<'_> {
         set(&mut h, "x-discord-locale", self.locale)?;
         set(&mut h, "x-discord-timezone", self.timezone)?;
         set(&mut h, "origin", Some(ORIGIN))?;
-        set(
-            &mut h,
-            "referer",
-            Some(self.referer.unwrap_or(DEFAULT_REFERER)),
-        )?;
+        set(&mut h, "referer", Some(REFERER))?;
         set(&mut h, "sec-fetch-dest", Some("empty"))?;
         set(&mut h, "sec-fetch-mode", Some("cors"))?;
         set(&mut h, "sec-fetch-site", Some("same-origin"))?;

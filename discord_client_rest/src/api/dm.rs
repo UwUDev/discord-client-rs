@@ -2,7 +2,6 @@ use crate::BoxedResult;
 use crate::captcha::SolvedCaptcha;
 use crate::rest::{RequestProperties, RestClient};
 use crate::structs::context::Context::NoContext;
-use crate::structs::referer::Referer;
 use discord_client_structs::structs::channel::Channel;
 use serde_json::{Value, json};
 
@@ -14,7 +13,6 @@ impl<'a> DmRest<'a> {
     pub async fn open_or_create_dm_channel(
         &self,
         user_id: u64,
-        referer: Referer,
         solved_captcha: Option<SolvedCaptcha>,
     ) -> BoxedResult<Channel> {
         let path = String::from("users/@me/channels");
@@ -25,7 +23,7 @@ impl<'a> DmRest<'a> {
           ]
         });
 
-        let mut props = RequestProperties::from_referer(referer).with_context(NoContext);
+        let mut props = RequestProperties::default().with_context(NoContext);
 
         if let Some(captcha) = solved_captcha {
             props = props.with_solved_captcha(captcha);
@@ -39,11 +37,7 @@ impl<'a> DmRest<'a> {
     pub async fn get_dm_channels(&self) -> BoxedResult<Vec<Channel>> {
         let path = String::from("users/@me/channels");
 
-        let props = RequestProperties::home();
-
-        self.client
-            .get::<Vec<Channel>>(&path, None, Some(props))
-            .await
+        self.client.get::<Vec<Channel>>(&path, None, None).await
     }
 
     pub async fn close_dm_channel(&self, channel_id: u64) -> BoxedResult<Channel> {

@@ -1,5 +1,5 @@
 use crate::BoxedResult;
-use crate::rest::{RequestProperties, RestClient};
+use crate::rest::RestClient;
 use discord_client_structs::structs::guild::stage::StageInstance;
 use serde_json::Value;
 
@@ -12,40 +12,27 @@ impl<'a> StageRest<'a> {
         let path = "stage-instances";
 
         self.client
-            .post::<StageInstance, Value>(&path, Some(stage), Some(RequestProperties::home()))
+            .post::<StageInstance, Value>(&path, Some(stage), None)
             .await
     }
 
     pub async fn get(&self, channel_id: u64) -> BoxedResult<StageInstance> {
         let path = format!("stage-instances/{}", channel_id);
 
-        self.client
-            .get::<StageInstance>(&path, None, Some(RequestProperties::home()))
-            .await
+        self.client.get::<StageInstance>(&path, None, None).await
     }
 
-    pub async fn modify(
-        &self,
-        channel_id: u64,
-        guild_id: u64,
-        stage: Value,
-    ) -> BoxedResult<StageInstance> {
+    pub async fn modify(&self, channel_id: u64, stage: Value) -> BoxedResult<StageInstance> {
         let path = format!("stage-instances/{}", channel_id);
 
         self.client
-            .patch::<StageInstance, Value>(
-                &path,
-                Some(stage),
-                Some(RequestProperties::guild(guild_id)),
-            )
+            .patch::<StageInstance, Value>(&path, Some(stage), None)
             .await
     }
 
-    pub async fn delete(&self, channel_id: u64, guild_id: u64) -> BoxedResult<()> {
+    pub async fn delete(&self, channel_id: u64) -> BoxedResult<()> {
         let path = format!("stage-instances/{}", channel_id);
 
-        self.client
-            .delete::<(), ()>(&path, None::<()>, Some(RequestProperties::guild(guild_id)))
-            .await
+        self.client.delete::<(), ()>(&path, None::<()>, None).await
     }
 }

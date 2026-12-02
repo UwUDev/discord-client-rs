@@ -6,7 +6,6 @@ use crate::rate_limit::{RateLimitError, RateLimiter};
 use crate::response::{parse_error_body, rate_limit_from_body};
 use crate::rest::RequestProperties;
 use crate::structs::context::ContextHeader;
-use crate::structs::referer::RefererHeader;
 use crate::super_prop::build_super_props;
 use crate::{BoxedError, BoxedResult};
 use discord_client_network::cookies::Jar;
@@ -276,10 +275,7 @@ impl SessionlessClient {
         req_properties: Option<RequestProperties>,
     ) -> BoxedResult<HeaderMap> {
         let mut extra = HeaderMap::new();
-        let mut referer = None;
         if let Some(req_properties) = req_properties {
-            referer = req_properties.referer.map(|r| r.get_header_value());
-
             if let Some(context) = req_properties.context {
                 extra.insert("x-context-properties", context.get_header_value().parse()?);
             }
@@ -297,7 +293,6 @@ impl SessionlessClient {
             super_properties: Some(&super_props),
             locale: Some(LOCALE),
             timezone: Some(&self.timezone),
-            referer: referer.as_deref(),
             ..Default::default()
         }
         .build()?)

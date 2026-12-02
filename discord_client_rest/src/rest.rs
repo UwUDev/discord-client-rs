@@ -38,9 +38,6 @@ use crate::mfa::{MfaRequiredError, MfaVerificationRequest};
 use crate::rate_limit::{RateLimitError, RateLimiter};
 use crate::response::{parse_error_body, rate_limit_from_body};
 use crate::structs::context::{Context, ContextHeader};
-use crate::structs::referer::{
-    DmChannelReferer, GuildChannelReferer, GuildReferer, HomePageReferer, Referer, RefererHeader,
-};
 use crate::super_prop::build_super_props;
 use crate::{BoxedError, BoxedResult};
 use derive_builder::Builder;
@@ -579,10 +576,7 @@ impl RestClient {
 
     fn build_headers(&self, req_properties: Option<RequestProperties>) -> BoxedResult<HeaderMap> {
         let mut extra = HeaderMap::new();
-        let mut referer = None;
         if let Some(req_properties) = req_properties {
-            referer = req_properties.referer.map(|r| r.get_header_value());
-
             if let Some(context) = req_properties.context {
                 extra.insert("x-context-properties", context.get_header_value().parse()?);
             }
@@ -599,7 +593,6 @@ impl RestClient {
             super_properties: Some(&super_props),
             locale: Some(LOCALE),
             timezone: Some(&self.timezone),
-            referer: referer.as_deref(),
             ..Default::default()
         }
         .build()?)
@@ -617,41 +610,11 @@ impl RestClient {
 #[derive(Debug, Clone, Builder, Default)]
 #[builder(setter(into, strip_option), default)]
 pub struct RequestProperties {
-    pub referer: Option<Referer>,
     pub context: Option<Context>,
     pub solved_captcha: Option<SolvedCaptcha>,
 }
 
 impl RequestProperties {
-    pub fn from_referer(referer: Referer) -> Self {
-        Self {
-            referer: Some(referer),
-            ..Default::default()
-        }
-    }
-
-    pub fn home() -> Self {
-        Self::from_referer(HomePageReferer.into())
-    }
-
-    pub fn guild(guild_id: u64) -> Self {
-        Self::from_referer(GuildReferer { guild_id }.into())
-    }
-
-    pub fn guild_channel(guild_id: u64, channel_id: u64) -> Self {
-        Self::from_referer(
-            GuildChannelReferer {
-                guild_id,
-                channel_id,
-            }
-            .into(),
-        )
-    }
-
-    pub fn dm_channel(channel_id: u64) -> Self {
-        Self::from_referer(DmChannelReferer { channel_id }.into())
-    }
-
     pub fn with_context(mut self, context: Context) -> Self {
         self.context = Some(context);
         self

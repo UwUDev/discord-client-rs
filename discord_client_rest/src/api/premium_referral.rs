@@ -1,5 +1,5 @@
 use crate::BoxedResult;
-use crate::rest::{RequestProperties, RestClient};
+use crate::rest::RestClient;
 use serde_json::Value;
 
 pub struct PremiumReferralRest<'a> {
@@ -8,9 +8,7 @@ pub struct PremiumReferralRest<'a> {
 
 impl<'a> PremiumReferralRest<'a> {
     async fn home_get(&self, path: &str) -> BoxedResult<Value> {
-        self.client
-            .get::<Value>(path, None, Some(RequestProperties::home()))
-            .await
+        self.client.get::<Value>(path, None, None).await
     }
 
     pub async fn get_referral(&self, referral_id: u64) -> BoxedResult<Value> {

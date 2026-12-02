@@ -1,5 +1,5 @@
 use crate::BoxedResult;
-use crate::rest::{RequestProperties, RestClient};
+use crate::rest::RestClient;
 use serde_json::Value;
 
 pub struct PromotionRest<'a> {
@@ -8,9 +8,7 @@ pub struct PromotionRest<'a> {
 
 impl<'a> PromotionRest<'a> {
     async fn home_get(&self, path: &str) -> BoxedResult<Value> {
-        self.client
-            .get::<Value>(path, None, Some(RequestProperties::home()))
-            .await
+        self.client.get::<Value>(path, None, None).await
     }
 
     pub async fn get_outbound_promotions(&self) -> BoxedResult<Value> {

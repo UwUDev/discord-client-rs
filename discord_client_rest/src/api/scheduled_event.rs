@@ -1,5 +1,5 @@
 use crate::BoxedResult;
-use crate::rest::{RequestProperties, RestClient};
+use crate::rest::RestClient;
 use discord_client_structs::structs::guild::event::GuildScheduledEvent;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -16,13 +16,7 @@ impl<'a> ScheduledEventRest<'a> {
         let mut query = HashMap::new();
         query.insert("with_user_count".to_string(), with_user_count.to_string());
 
-        self.client
-            .get(
-                &path,
-                Some(query),
-                Some(RequestProperties::guild(self.guild_id)),
-            )
-            .await
+        self.client.get(&path, Some(query), None).await
     }
 
     pub async fn get(
@@ -35,24 +29,14 @@ impl<'a> ScheduledEventRest<'a> {
         let mut query = HashMap::new();
         query.insert("with_user_count".to_string(), with_user_count.to_string());
 
-        self.client
-            .get(
-                &path,
-                Some(query),
-                Some(RequestProperties::guild(self.guild_id)),
-            )
-            .await
+        self.client.get(&path, Some(query), None).await
     }
 
     pub async fn create(&self, event: Value) -> BoxedResult<GuildScheduledEvent> {
         let path = format!("guilds/{}/scheduled-events", self.guild_id);
 
         self.client
-            .post::<GuildScheduledEvent, Value>(
-                &path,
-                Some(event),
-                Some(RequestProperties::guild(self.guild_id)),
-            )
+            .post::<GuildScheduledEvent, Value>(&path, Some(event), None)
             .await
     }
 
@@ -60,24 +44,14 @@ impl<'a> ScheduledEventRest<'a> {
         let path = format!("guilds/{}/scheduled-events/{}", self.guild_id, event_id);
 
         self.client
-            .patch::<GuildScheduledEvent, Value>(
-                &path,
-                Some(event),
-                Some(RequestProperties::guild(self.guild_id)),
-            )
+            .patch::<GuildScheduledEvent, Value>(&path, Some(event), None)
             .await
     }
 
     pub async fn delete(&self, event_id: u64) -> BoxedResult<()> {
         let path = format!("guilds/{}/scheduled-events/{}", self.guild_id, event_id);
 
-        self.client
-            .delete::<(), ()>(
-                &path,
-                None::<()>,
-                Some(RequestProperties::guild(self.guild_id)),
-            )
-            .await
+        self.client.delete::<(), ()>(&path, None::<()>, None).await
     }
 
     pub async fn get_user_count(&self, event_id: u64) -> BoxedResult<Value> {
@@ -86,9 +60,7 @@ impl<'a> ScheduledEventRest<'a> {
             self.guild_id, event_id
         );
 
-        self.client
-            .get::<Value>(&path, None, Some(RequestProperties::guild(self.guild_id)))
-            .await
+        self.client.get::<Value>(&path, None, None).await
     }
 
     pub async fn get_users(&self, event_id: u64, limit: u16) -> BoxedResult<Value> {
@@ -100,13 +72,7 @@ impl<'a> ScheduledEventRest<'a> {
         let mut query = HashMap::new();
         query.insert("limit".to_string(), limit.to_string());
 
-        self.client
-            .get(
-                &path,
-                Some(query),
-                Some(RequestProperties::guild(self.guild_id)),
-            )
-            .await
+        self.client.get(&path, Some(query), None).await
     }
 
     pub async fn add_current_user(&self, event_id: u64) -> BoxedResult<Value> {
@@ -115,13 +81,7 @@ impl<'a> ScheduledEventRest<'a> {
             self.guild_id, event_id
         );
 
-        self.client
-            .put::<Value, ()>(
-                &path,
-                None::<()>,
-                Some(RequestProperties::guild(self.guild_id)),
-            )
-            .await
+        self.client.put::<Value, ()>(&path, None::<()>, None).await
     }
 
     pub async fn remove_current_user(&self, event_id: u64) -> BoxedResult<()> {
@@ -130,13 +90,7 @@ impl<'a> ScheduledEventRest<'a> {
             self.guild_id, event_id
         );
 
-        self.client
-            .delete::<(), ()>(
-                &path,
-                None::<()>,
-                Some(RequestProperties::guild(self.guild_id)),
-            )
-            .await
+        self.client.delete::<(), ()>(&path, None::<()>, None).await
     }
 
     pub async fn get_for_current_user(
@@ -144,8 +98,6 @@ impl<'a> ScheduledEventRest<'a> {
     ) -> BoxedResult<Vec<GuildScheduledEvent>> {
         let path = "users/@me/scheduled-events";
 
-        let props = RequestProperties::home();
-
-        client.get(&path, None, Some(props)).await
+        client.get(&path, None, None).await
     }
 }

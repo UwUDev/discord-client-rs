@@ -68,21 +68,7 @@ println!("Build Number: {}", client.build_numbers.client_build_number);
 ```rust
 let path = "/channels/1234567890/messages";
 
-// alwasy make sur to add a referer
-let referer: Referer = match guild_id {
-    Some(guild_id) => GuildChannelReferer {
-        guild_id,
-        channel_id: self.channel_id,
-    }
-    .into(),
-    None => DmChannelReferer {
-        channel_id: self.channel_id,
-    }
-    .into(),
-};
-
 let props = RequestPropertiesBuilder::default()
-    .referer::<Referer>(referer.into())
     // .context(....)
     // .solved_captcha(...)
     .build()?;
@@ -106,17 +92,9 @@ The `get` method is used to make requests that cannot send a body but instead ca
 ```rust
 let path = format!("channels/{}/messages/search", self.channel_id);
 
-let referer = DmChannelReferer {
-    channel_id: self.channel_id,
-};
-
-let props = RequestPropertiesBuilder::default()
-    .referer::<Referer>(referer.into())
-    .build()?;
-
 // Format is HashMap<String, String> for the query
 self.client
-    .get::<MessageSearchResult>(&path, Some(query.to_map()), Some(props))
+    .get::<MessageSearchResult>(&path, Some(query.to_map()), None)
     .await
 ```
 

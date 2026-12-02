@@ -62,11 +62,9 @@ async fn main() {
                         .build()
                         .unwrap();
 
-                    let guild_id = message_create.message.guild_id;
-
                     rest_client
                         .message(message_create.message.channel_id)
-                        .send(guild_id, message)
+                        .send(message)
                         .await
                         .unwrap();
                 }

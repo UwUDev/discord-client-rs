@@ -55,7 +55,6 @@ async fn main() {
                     message_create.message.id,
                     "pregnant:1483054477031506011".parse().unwrap(),
                     false,
-                    message_create.message.guild_id,
                 )
                 .await
             {

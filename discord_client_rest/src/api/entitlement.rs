@@ -1,5 +1,5 @@
 use crate::BoxedResult;
-use crate::rest::{RequestProperties, RestClient};
+use crate::rest::RestClient;
 use serde_json::Value;
 
 pub struct EntitlementRest<'a> {
@@ -8,9 +8,7 @@ pub struct EntitlementRest<'a> {
 
 impl<'a> EntitlementRest<'a> {
     async fn home_get(&self, path: &str) -> BoxedResult<Value> {
-        self.client
-            .get::<Value>(path, None, Some(RequestProperties::home()))
-            .await
+        self.client.get::<Value>(path, None, None).await
     }
 
     pub async fn get_entitlements(&self) -> BoxedResult<Value> {
@@ -23,11 +21,7 @@ impl<'a> EntitlementRest<'a> {
 
     pub async fn get_guild_entitlements(&self, guild_id: u64) -> BoxedResult<Value> {
         self.client
-            .get::<Value>(
-                &format!("guilds/{}/entitlements", guild_id),
-                None,
-                Some(RequestProperties::guild(guild_id)),
-            )
+            .get::<Value>(&format!("guilds/{}/entitlements", guild_id), None, None)
             .await
     }
 

@@ -1,7 +1,7 @@
 use discord_client_gateway::events::Event;
 use discord_client_gateway::gateway::GatewayClient;
 use discord_client_rest::age_gate::AgeGatedError;
-use discord_client_rest::rest::{RequestProperties, RestClient};
+use discord_client_rest::rest::RestClient;
 use discord_client_structs::structs::client::ClientSession;
 use serde_json::Value;
 use std::error::Error;
@@ -73,7 +73,7 @@ async fn probe(rest: &RestClient) -> BoxedResult<Verdict> {
         .get(
             &format!("channels/{PROBE_CHANNEL_ID}/messages"),
             Some(query),
-            Some(RequestProperties::home()),
+            None,
         )
         .await;
 
