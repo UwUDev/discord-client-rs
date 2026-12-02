@@ -1,6 +1,6 @@
 use crate::api::sessionless::experiments::SessionlessExperimentsRest;
 use crate::api::sessionless::invite::SessionlessInviteRest;
-use crate::bootstrap::{DEFAULT_API_VERSION, build_client, solve_cloudflare_clearance};
+use crate::bootstrap::{DEFAULT_API_VERSION, build_client};
 use crate::captcha::CaptchaRequiredError;
 use crate::rate_limit::{RateLimitError, RateLimiter};
 use crate::response::{parse_error_body, rate_limit_from_body};
@@ -90,10 +90,6 @@ impl SessionlessClient {
 
     pub fn invite(&self) -> SessionlessInviteRest<'_> {
         SessionlessInviteRest { client: self }
-    }
-
-    pub async fn solve_clearance(&self) -> BoxedResult<()> {
-        solve_cloudflare_clearance(&self.client).await
     }
 
     pub async fn fingerprint(&self) -> Option<String> {

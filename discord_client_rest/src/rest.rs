@@ -32,7 +32,7 @@ use crate::api::store::StoreRest;
 use crate::api::user::UserRest;
 use crate::api::voice::VoiceRest;
 use crate::api::webhook::WebhookRest;
-use crate::bootstrap::{DEFAULT_API_VERSION, bootstrap_client, build_bot_client};
+use crate::bootstrap::{DEFAULT_API_VERSION, build_bot_client, build_client};
 use crate::captcha::{CaptchaRequiredError, SolvedCaptcha};
 use crate::mfa::{MfaRequiredError, MfaVerificationRequest};
 use crate::rate_limit::{RateLimitError, RateLimiter};
@@ -196,20 +196,13 @@ impl RestClient {
             (Authentication::Bot, None) => BuildNumbers::new(0, None),
         };
 
-        let (client, cookie_jar, api_version) = match authentication {
+        let api_version = custom_api_version.unwrap_or(DEFAULT_API_VERSION);
+        let (client, cookie_jar) = match authentication {
             Authentication::User => {
-                let bootstrap = bootstrap_client(custom_api_version, proxy.as_deref()).await?;
-                (
-                    bootstrap.client,
-                    Some(bootstrap.cookie_jar),
-                    bootstrap.api_version,
-                )
+                let (client, jar) = build_client(proxy.as_deref())?;
+                (client, Some(jar))
             }
-            Authentication::Bot => (
-                build_bot_client(proxy.as_deref())?,
-                None,
-                custom_api_version.unwrap_or(DEFAULT_API_VERSION),
-            ),
+            Authentication::Bot => (build_bot_client(proxy.as_deref())?, None),
         };
 
         let timezone = get_timezone().unwrap_or("America/New_York".to_string());
