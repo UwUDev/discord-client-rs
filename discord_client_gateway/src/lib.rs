@@ -1,7 +1,9 @@
 use std::error::Error;
 
+pub(crate) mod client_state;
 pub mod events;
 pub mod gateway;
+pub(crate) mod settings;
 pub(crate) mod utils;
 pub(crate) mod zstd_stream;
 

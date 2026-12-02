@@ -9,6 +9,7 @@ pub struct ClientSession {
     pub client_launch_id: uuid::Uuid,
     pub client_heartbeat_session_id: uuid::Uuid,
     pub launch_signature: uuid::Uuid,
+    pub heartbeat_started_at: chrono::DateTime<chrono::Utc>,
     pub heartbeat_expiry: chrono::DateTime<chrono::Utc>,
 }
 
@@ -19,13 +20,16 @@ impl ClientSession {
             client_launch_id: uuid::Uuid::new_v4(),
             client_heartbeat_session_id: uuid::Uuid::new_v4(),
             launch_signature: generate_launch_signature(),
+            heartbeat_started_at: now,
             heartbeat_expiry: now + chrono::Duration::minutes(30),
         }
     }
 
     pub fn refresh_heartbeat(&mut self) {
         self.client_heartbeat_session_id = uuid::Uuid::new_v4();
-        self.heartbeat_expiry = chrono::Utc::now() + chrono::Duration::minutes(30);
+        let now = chrono::Utc::now();
+        self.heartbeat_started_at = now;
+        self.heartbeat_expiry = now + chrono::Duration::minutes(30);
     }
 }
 

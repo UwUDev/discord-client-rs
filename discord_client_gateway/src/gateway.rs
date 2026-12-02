@@ -1,9 +1,12 @@
+use crate::client_state::ClientState;
 use crate::events::structs::gateway::GatewayPayload;
+use crate::settings::account_status;
 use crate::utils::*;
 use crate::zstd_stream::ZstdStream;
 use crate::{BoxedError, BoxedResult};
 use discord_client_network::headers::gateway_headers;
 use discord_client_network::tungstenite::Message;
+use discord_client_network::tungstenite::protocol::CloseFrame;
 use discord_client_network::ws::{WebSocket, WsClient};
 use discord_client_structs::parser::parse_id_from_token;
 use discord_client_structs::structs::client::{BuildNumbers, ClientSession};
@@ -19,6 +22,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::Mutex;
+use tokio::time::{Duration, Instant, sleep_until};
 
 // shared so that reconnections resume the TLS session
 async fn open_websocket(url: String) -> BoxedResult<WebSocket> {
@@ -35,14 +39,17 @@ fn encode_frame(payload: String) -> Message {
     Message::Text(payload.into())
 }
 
-fn now_millis() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
+const QOS_VERSION: u32 = 31;
+const MIN_BACKOFF: u64 = 1_000;
+const MAX_BACKOFF: u64 = 60_000;
+const MAX_RESUME_ATTEMPTS: u32 = 4;
+
+// 1 to 3 times the last delay, like Phoenix
+fn next_backoff(last: u64) -> u64 {
+    let random = (uuid::Uuid::new_v4().as_u128() % 2001) as u64;
+    (last + last * random / 1000).min(MAX_BACKOFF)
 }
 
-const QOS_VERSION: u32 = 31;
 const NO_VOICE: &str = r#"{"op":4,"d":{"guild_id":null,"channel_id":null,"self_mute":false,"self_deaf":false,"self_video":false,"flags":2}}"#;
 
 fn create_identify(
@@ -50,18 +57,68 @@ fn create_identify(
     capabilities: u32,
     build: &BuildNumbers,
     session: &ClientSession,
+    presence: Value,
+    client_state: &ClientState,
+    active: bool,
 ) -> String {
     let d = json!({
         "token": token,
         "capabilities": capabilities,
         "properties": identify_properties(build, session),
-        "presence": { "status": "unknown", "since": 0, "activities": [], "afk": false },
+        "presence": presence,
         "compress": false,
-        "client_state": { "guild_versions": {} },
-        // protobuf for "client is active"
-        "qos_token": "CgIIAQ==",
+        "client_state": client_state.to_json(),
+        // protobuf, says if the client is active
+        "qos_token": if active { "CgIIAQ==" } else { "CgA=" },
     });
     json!({ "op": 2, "d": d }).to_string()
+}
+
+fn create_presence(since: u64, activities: &[Activity], status: StatusType, afk: bool) -> Value {
+    json!({
+        "status": status.as_str(),
+        "since": since,
+        "activities": activities,
+        "afk": afk,
+    })
+}
+
+fn create_heartbeat(last_sequence: &AtomicU32, active: bool) -> String {
+    let seq = match last_sequence.load(Ordering::Relaxed) {
+        0 => None,
+        seq => Some(seq),
+    };
+    let reasons = match active {
+        true => vec!["foregrounded".to_string()],
+        false => Vec::new(),
+    };
+    create_op_40(seq, QOS_VERSION, active, reasons)
+}
+
+// kept when a new connection has to identify again
+#[derive(Clone, Debug)]
+struct Previous {
+    client_state: ClientState,
+    active: Arc<AtomicBool>,
+    status: StatusType,
+    account_status: Option<StatusType>,
+    activities: Vec<Activity>,
+    idling_millis: u64,
+    afk: bool,
+}
+
+impl Default for Previous {
+    fn default() -> Self {
+        Self {
+            client_state: ClientState::default(),
+            active: Arc::new(AtomicBool::new(true)),
+            status: Unknown,
+            account_status: None,
+            activities: Vec::new(),
+            idling_millis: 0,
+            afk: false,
+        }
+    }
 }
 
 async fn read_hello(
@@ -90,6 +147,7 @@ pub struct GatewayClientBuilder {
     client_build_number: Option<u32>,
     native_build_number: Option<u32>,
     client_session: Option<ClientSession>,
+    previous: Previous,
 }
 
 impl GatewayClientBuilder {
@@ -147,7 +205,14 @@ pub struct GatewayClient {
     pub idling_millis: u64,
     pub afk: bool,
     client_session: ClientSession,
-    connected_at: u64,
+    client_state: ClientState,
+    active: Arc<AtomicBool>,
+    account_status: Option<StatusType>,
+    invalid_sessions: u32,
+    identify_at: Option<Instant>,
+    reconnect_at: Option<Instant>,
+    backoff: u64,
+    failed_resumes: u32,
     last_voice_state: String,
 }
 
@@ -173,6 +238,7 @@ impl GatewayClient {
             client_build_number: None,
             native_build_number: None,
             client_session: None,
+            previous: Previous::default(),
         }
     }
 
@@ -184,6 +250,7 @@ impl GatewayClient {
             client_build_number,
             native_build_number,
             client_session,
+            previous,
         } = builder;
         let user_id = parse_id_from_token(&token).map_err(|_| BoxedError::from("Invalid token"))?;
 
@@ -194,12 +261,27 @@ impl GatewayClient {
         );
         let build_number = build.client_build_number;
 
-        let connected_at = now_millis();
         let websocket = open_websocket(gateway_url("wss://gateway.discord.gg/")).await?;
         let (mut tx, mut rx) = websocket.split();
 
         // Phoenix does not wait for hello
-        let identify = create_identify(&token, capabilities, &build, &client_session);
+        let identify = create_identify(
+            &token,
+            capabilities,
+            &build,
+            &client_session,
+            create_presence(
+                previous.idling_millis,
+                &previous.activities,
+                match previous.status {
+                    Unknown => previous.account_status.unwrap_or(Unknown),
+                    status => status,
+                },
+                previous.afk,
+            ),
+            &previous.client_state,
+            previous.active.load(Ordering::Relaxed),
+        );
         tx.send(encode_frame(identify))
             .await
             .map_err(|e| BoxedError::from(format!("Failed to send identify: {}", e)))?;
@@ -215,6 +297,7 @@ impl GatewayClient {
             Arc::clone(&tx),
             Arc::clone(&last_sequence),
             Arc::clone(&heartbeat_ack),
+            Arc::clone(&previous.active),
             heartbeat_interval,
         );
 
@@ -236,12 +319,19 @@ impl GatewayClient {
             heartbeat_ack,
             automatic_reconnect,
             heartbeat_handle: Some(heartbeat_handle),
-            status: Unknown,
-            activities: Vec::new(),
-            idling_millis: 0,
-            afk: false,
+            status: previous.status,
+            activities: previous.activities,
+            idling_millis: previous.idling_millis,
+            afk: previous.afk,
             client_session,
-            connected_at,
+            client_state: previous.client_state,
+            active: previous.active,
+            account_status: previous.account_status,
+            invalid_sessions: 0,
+            identify_at: None,
+            reconnect_at: None,
+            backoff: MIN_BACKOFF,
+            failed_resumes: 0,
             last_voice_state: NO_VOICE.to_string(),
         })
     }
@@ -250,6 +340,7 @@ impl GatewayClient {
         tx: Arc<Mutex<SplitSink<WebSocket, Message>>>,
         last_sequence: Arc<AtomicU32>,
         heartbeat_ack: Arc<AtomicBool>,
+        active: Arc<AtomicBool>,
         heartbeat_interval: u64,
     ) -> tokio::task::JoinHandle<()> {
         tokio::spawn(async move {
@@ -261,7 +352,7 @@ impl GatewayClient {
             let mut delay = heartbeat_interval * jitter / 1000;
 
             loop {
-                tokio::time::sleep(tokio::time::Duration::from_millis(delay)).await;
+                tokio::time::sleep(Duration::from_millis(delay)).await;
                 delay = heartbeat_interval;
 
                 if !heartbeat_ack.swap(false, Ordering::AcqRel) {
@@ -269,12 +360,7 @@ impl GatewayClient {
                     break;
                 }
 
-                let seq = match last_sequence.load(Ordering::Relaxed) {
-                    0 => None,
-                    seq => Some(seq),
-                };
-                let payload =
-                    create_op_40(seq, QOS_VERSION, true, vec!["foregrounded".to_string()]);
+                let payload = create_heartbeat(&last_sequence, active.load(Ordering::Relaxed));
 
                 if tx.lock().await.send(encode_frame(payload)).await.is_err() {
                     break;
@@ -319,23 +405,60 @@ impl GatewayClient {
             Arc::clone(&self.tx),
             Arc::clone(&self.last_sequence),
             Arc::clone(&self.heartbeat_ack),
+            Arc::clone(&self.active),
             heartbeat_interval,
         ));
         Ok(())
     }
 
-    async fn resume_or_reconnect(&mut self) -> BoxedResult<()> {
-        if self.session_id.is_some()
-            && self.resume_gateway_url.is_some()
-            && self.resume().await.is_ok()
-        {
-            return Ok(());
+    async fn schedule_reconnect(&mut self) {
+        self.backoff = next_backoff(self.backoff);
+        self.reconnect_at = Some(Instant::now() + Duration::from_millis(self.backoff));
+        self.identify_at = None;
+        self.teardown_connection().await;
+    }
+
+    // keeps its state in self so that next_event can be cancelled while waiting
+    async fn run_scheduled(&mut self) -> BoxedResult<()> {
+        while let Some(at) = self.reconnect_at {
+            sleep_until(at).await;
+            let resumable = self.session_id.is_some()
+                && self.resume_gateway_url.is_some()
+                && self.failed_resumes < MAX_RESUME_ATTEMPTS;
+            let result = match resumable {
+                true => self.resume().await,
+                false => self.reconnect().await,
+            };
+            match result {
+                Ok(()) => self.reconnect_at = None,
+                Err(_) => {
+                    if resumable {
+                        self.failed_resumes += 1;
+                    }
+                    self.schedule_reconnect().await;
+                }
+            }
         }
-        self.reconnect().await
+        if let Some(at) = self.identify_at {
+            sleep_until(at).await;
+            self.identify_at = None;
+            if let Err(e) = self.identify_again().await {
+                if !self.automatic_reconnect {
+                    return Err(e);
+                }
+                self.schedule_reconnect().await;
+            }
+        }
+        Ok(())
     }
 
     pub async fn next_event(&mut self) -> BoxedResult<crate::events::Event> {
         loop {
+            self.run_scheduled().await?;
+            if self.reconnect_at.is_some() {
+                continue;
+            }
+
             let message = {
                 let mut rx_guard = self.rx.lock().await;
                 rx_guard.next().await
@@ -345,7 +468,7 @@ impl GatewayClient {
                 Some(msg) => msg,
                 None => {
                     if self.automatic_reconnect {
-                        self.resume_or_reconnect().await?;
+                        self.schedule_reconnect().await;
                         continue;
                     } else {
                         return Err("Connection closed".into());
@@ -356,7 +479,7 @@ impl GatewayClient {
             let message = match message {
                 Ok(message) => message,
                 Err(_) if self.automatic_reconnect => {
-                    self.resume_or_reconnect().await?;
+                    self.schedule_reconnect().await;
                     continue;
                 }
                 Err(e) => return Err(e.into()),
@@ -377,7 +500,8 @@ impl GatewayClient {
                         Err(_) => {
                             drop(decompress);
                             if self.automatic_reconnect {
-                                self.reconnect().await?;
+                                self.session_id = None;
+                                self.schedule_reconnect().await;
                                 continue;
                             }
                             return Err("Broken frame".into());
@@ -400,6 +524,30 @@ impl GatewayClient {
 
                     if let Some(sequence) = payload.s {
                         self.last_sequence.store(sequence, Ordering::Relaxed);
+                    }
+
+                    // GW asks for a heartbeat
+                    if payload.op == 1 {
+                        drop(decompress);
+                        self.send_heartbeat().await?;
+                        continue;
+                    }
+
+                    if payload.t.as_deref() == Some("READY") {
+                        self.client_state.update(&payload.d);
+                        self.account_status = payload.d["user_settings_proto"]
+                            .as_str()
+                            .and_then(account_status)
+                            .or(Some(StatusType::Online));
+                    }
+
+                    if payload.t.as_deref() == Some("USER_SETTINGS_PROTO_UPDATE")
+                        && payload.d["settings"]["type"] == 1
+                        && let Some(status) = payload.d["settings"]["proto"]
+                            .as_str()
+                            .and_then(account_status)
+                    {
+                        self.account_status = Some(status);
                     }
 
                     let event = crate::events::parse_gateway_payload(payload)?;
@@ -442,21 +590,20 @@ impl GatewayClient {
                             self.auth_session_id_hash =
                                 Some(session_change.auth_session_id_hash.clone());
                         }
-                        crate::events::Event::InvalidSession(invalid) => {
+                        crate::events::Event::InvalidSession(_) => {
                             if self.automatic_reconnect {
-                                let resumable = invalid.resumable;
                                 drop(decompress);
-                                if resumable {
-                                    self.resume().await?;
-                                } else {
-                                    self.reconnect().await?;
-                                }
+                                // Phoenix never waits, this avoids an endless identify loop
+                                let wait = if self.invalid_sessions > 0 { 5 } else { 0 };
+                                self.invalid_sessions += 1;
+                                self.identify_at = Some(Instant::now() + Duration::from_secs(wait));
                             }
                         }
                         crate::events::Event::GatewayReconnect(_) => {
                             if self.automatic_reconnect {
                                 drop(decompress);
-                                self.resume_or_reconnect().await?;
+                                self.close_for_reconnect().await;
+                                self.reconnect_at = Some(Instant::now());
                             }
                         }
                         _ => {}
@@ -466,7 +613,7 @@ impl GatewayClient {
                 }
                 Message::Close(frame) => {
                     if self.automatic_reconnect {
-                        self.resume_or_reconnect().await?;
+                        self.schedule_reconnect().await;
                         continue;
                     } else {
                         self.tx.lock().await.close().await?;
@@ -479,28 +626,93 @@ impl GatewayClient {
     }
 
     async fn after_ready(&mut self) -> BoxedResult<()> {
+        self.invalid_sessions = 0;
+        self.reset_backoff();
         self.last_voice_state = NO_VOICE.to_string();
         self.send_text(create_op_41(
-            self.connected_at,
+            self.client_session.heartbeat_started_at.timestamp_millis() as u64,
             &self.client_session.client_heartbeat_session_id.to_string(),
             &self.client_session.client_launch_id.to_string(),
         ))
         .await?;
+        self.send_heartbeat().await?;
         self.send_text(NO_VOICE.to_string()).await
     }
 
-    async fn after_resumed(&mut self) -> BoxedResult<()> {
-        self.send_text(self.last_voice_state.clone()).await?;
-        if self.status != Unknown {
-            self.send_text(create_op_3(
+    async fn send_heartbeat(&mut self) -> BoxedResult<()> {
+        let payload = create_heartbeat(&self.last_sequence, self.is_active());
+        self.send_text(payload).await
+    }
+
+    async fn identify_again(&mut self) -> BoxedResult<()> {
+        let build = BuildNumbers::new(
+            self.build_number,
+            Some(self.native_build_number.unwrap_or(NATIVE_BUILD_NUMBER)),
+        );
+        let identify = create_identify(
+            &self.token,
+            self.capabilities,
+            &build,
+            &self.client_session,
+            create_presence(
                 self.idling_millis,
-                self.activities.clone(),
-                self.status,
+                &self.activities,
+                self.current_status(),
                 self.afk,
-            ))
-            .await?;
+            ),
+            &self.client_state,
+            self.is_active(),
+        );
+        self.send_text(identify).await
+    }
+
+    async fn close_for_reconnect(&mut self) {
+        if let Some(handle) = self.heartbeat_handle.take() {
+            handle.abort();
+        }
+        let frame = CloseFrame {
+            code: 4000.into(),
+            reason: "reconnect".into(),
+        };
+        let _ = self.tx.lock().await.send(Message::Close(Some(frame))).await;
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.active.load(Ordering::Relaxed)
+    }
+
+    // window is focused or net
+    pub async fn set_active(&mut self, active: bool) -> BoxedResult<()> {
+        let was_active = self.active.swap(active, Ordering::Relaxed);
+        if active && !was_active {
+            self.send_heartbeat().await?;
         }
         Ok(())
+    }
+
+    async fn after_resumed(&mut self) -> BoxedResult<()> {
+        self.reset_backoff();
+        self.send_text(self.last_voice_state.clone()).await?;
+        self.send_text(create_op_3(
+            self.idling_millis,
+            self.activities.clone(),
+            self.current_status(),
+            self.afk,
+        ))
+        .await
+    }
+
+    fn reset_backoff(&mut self) {
+        self.backoff = MIN_BACKOFF;
+        self.failed_resumes = 0;
+    }
+
+    // the status you chose, or the one saved in the account
+    fn current_status(&self) -> StatusType {
+        match self.status {
+            Unknown => self.account_status.unwrap_or(Unknown),
+            status => status,
+        }
     }
 
     pub async fn graceful_shutdown(&mut self) -> BoxedResult<()> {
@@ -521,13 +733,20 @@ impl GatewayClient {
             client_build_number: Some(self.build_number),
             native_build_number: self.native_build_number,
             client_session: Some(self.client_session.clone()),
+            previous: Previous {
+                client_state: self.client_state.clone(),
+                active: Arc::clone(&self.active),
+                status: self.status,
+                account_status: self.account_status,
+                activities: self.activities.clone(),
+                idling_millis: self.idling_millis,
+                afk: self.afk,
+            },
         })
         .await?;
-        new_client.status = self.status.clone();
-        new_client.activities = self.activities.clone();
-        new_client.idling_millis = self.idling_millis;
-        new_client.afk = self.afk;
 
+        new_client.backoff = self.backoff;
+        new_client.invalid_sessions = self.invalid_sessions;
         self.teardown_connection().await;
         *self = new_client;
         Ok(())
@@ -839,7 +1058,15 @@ mod tests {
 
     #[test]
     fn identify_matches_phoenix() {
-        let identify = create_identify("token", 1767421, &build_numbers(), &ClientSession::new());
+        let identify = create_identify(
+            "token",
+            1767421,
+            &build_numbers(),
+            &ClientSession::new(),
+            create_presence(0, &[], Unknown, false),
+            &ClientState::default(),
+            true,
+        );
         let json: Value = serde_json::from_str(&identify).unwrap();
         let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
         assert_eq!(keys(&json), ["op", "d"]);
