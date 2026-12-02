@@ -1,3 +1,5 @@
+pub mod cookies;
+pub mod headers;
 pub mod http;
 pub mod tls;
 pub mod ws;

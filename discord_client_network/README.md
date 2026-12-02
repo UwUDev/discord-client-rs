@@ -12,4 +12,4 @@ HTTP and WebSocket clients that look like Discord Phoenix on the wire.
 JA3 changes on every connection because rustls shuffles the TLS extensions.
 Phoenix does the same.
 
-Request headers are left to the caller.
+`headers` holds Phoenix's REST and gateway headers, in Phoenix's order.

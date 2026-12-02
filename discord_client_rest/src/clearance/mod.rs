@@ -1,8 +1,9 @@
 mod compressor;
 
 use crate::BoxedResult;
+use discord_client_network::headers::RestHeaders;
+use discord_client_network::reqwest::Client;
 use discord_client_utils::{APP_VERSION, USER_AGENT};
-use wreq::Client;
 
 const PLATFORM: &str = "Win32";
 const LANGUAGE: &str = "en-US";
@@ -18,10 +19,11 @@ pub(crate) struct Invisible {
 pub(crate) async fn get_invisible(client: &Client) -> BoxedResult<Invisible> {
     let response = client
         .get("https://discord.com/cdn-cgi/challenge-platform/scripts/jsd/main.js")
+        .headers(RestHeaders::default().build()?)
         .send()
         .await?;
 
-    let final_url = response.uri().to_string();
+    let final_url = response.url().to_string();
     let path_re = regex::Regex::new(r"/h/([^/]+)/scripts/jsd/([^/]+)/main\.js")?;
     let (zone, hash) = path_re
         .captures(&final_url)
@@ -77,6 +79,7 @@ pub(crate) async fn get_clearance_cookie(
 
     let response = client
         .post(&url)
+        .headers(RestHeaders::default().build()?)
         .header("Content-Type", "text/plain;charset=UTF-8")
         .body(payload)
         .send()

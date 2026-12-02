@@ -1,14 +1,16 @@
 use crate::events::structs::gateway::GatewayPayload;
 use crate::utils::*;
 use crate::{BoxedError, BoxedResult};
+use discord_client_network::headers::gateway_headers;
+use discord_client_network::tungstenite::Message;
+use discord_client_network::ws::{WebSocket, WsClient};
 use discord_client_structs::parser::parse_id_from_token;
 use discord_client_structs::structs::user::activity::Activity;
 use discord_client_structs::structs::user::status::StatusType;
 use discord_client_structs::structs::user::status::StatusType::Unknown;
 use discord_client_utils::{
     CHROME_VERSION, DESKTOP_NATIVE_BUILD_NUMBER, DESKTOP_OS_SDK_VERSION, DESKTOP_OS_VERSION,
-    ELECTRON_VERSION, USER_AGENT, chrome_client_builder, desktop_client_builder,
-    desktop_client_version, desktop_user_agent, find_build_numbers,
+    ELECTRON_VERSION, USER_AGENT, desktop_client_version, desktop_user_agent, find_build_numbers,
 };
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt, TryStreamExt};
@@ -18,9 +20,6 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::Mutex;
-use wreq::Client;
-use wreq::ws::WebSocket;
-use wreq::ws::message::Message;
 use zlib_stream::{ZlibDecompressionError, ZlibStreamDecompressor};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -30,25 +29,11 @@ pub enum ClientMode {
     Desktop,
 }
 
-async fn shared_client(mode: ClientMode) -> &'static Client {
-    static WEB: OnceLock<Client> = OnceLock::new();
-    static DESKTOP: OnceLock<Client> = OnceLock::new();
-    let (cell, builder) = match mode {
-        ClientMode::Web => (&WEB, chrome_client_builder()),
-        ClientMode::Desktop => (
-            &DESKTOP,
-            desktop_client_builder(desktop_client_version().await),
-        ),
-    };
-    cell.get_or_init(|| {
-        builder
-            .gzip(true)
-            .deflate(true)
-            .brotli(true)
-            .zstd(true)
-            .build()
-            .unwrap()
-    })
+// shared so that reconnections resume the TLS session
+async fn open_websocket(url: String) -> BoxedResult<WebSocket> {
+    static CLIENT: OnceLock<WsClient> = OnceLock::new();
+    let client = CLIENT.get_or_init(WsClient::new);
+    Ok(client.connect(&url, gateway_headers()).await?.0)
 }
 
 fn gateway_url(base: &str, mode: ClientMode) -> String {
@@ -239,13 +224,7 @@ impl GatewayClient {
             Some(build_num) => build_num,
         };
 
-        let websocket = shared_client(mode)
-            .await
-            .websocket(gateway_url("wss://gateway.discord.gg/", mode))
-            .send()
-            .await?
-            .into_websocket()
-            .await?;
+        let websocket = open_websocket(gateway_url("wss://gateway.discord.gg/", mode)).await?;
 
         let (tx, mut rx) = websocket.split();
 
@@ -393,18 +372,13 @@ impl GatewayClient {
     }
 
     pub async fn resume(&mut self) -> BoxedResult<()> {
-        let websocket = shared_client(self.mode)
-            .await
-            .websocket(gateway_url(
-                self.resume_gateway_url
-                    .as_ref()
-                    .ok_or("wss://gateway.discord.gg/")?,
-                self.mode,
-            ))
-            .send()
-            .await?
-            .into_websocket()
-            .await?;
+        let websocket = open_websocket(gateway_url(
+            self.resume_gateway_url
+                .as_ref()
+                .ok_or("wss://gateway.discord.gg/")?,
+            self.mode,
+        ))
+        .await?;
 
         let (tx, mut rx) = websocket.split();
 

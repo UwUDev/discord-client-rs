@@ -1,6 +1,6 @@
 use crate::api::sessionless::experiments::SessionlessExperimentsRest;
 use crate::api::sessionless::invite::SessionlessInviteRest;
-use crate::bootstrap::{DEFAULT_API_VERSION, build_emulated_client, solve_cloudflare_clearance};
+use crate::bootstrap::{DEFAULT_API_VERSION, build_client, solve_cloudflare_clearance};
 use crate::captcha::CaptchaRequiredError;
 use crate::rate_limit::{RateLimitError, RateLimiter};
 use crate::response::{parse_error_body, rate_limit_from_body};
@@ -10,6 +10,10 @@ use crate::structs::referer::RefererHeader;
 use crate::super_prop::build_super_props;
 use crate::{BoxedError, BoxedResult};
 use current_locale::current_locale;
+use discord_client_network::cookies::Jar;
+use discord_client_network::headers::RestHeaders;
+use discord_client_network::reqwest::header::HeaderMap;
+use discord_client_network::reqwest::{Client, Method, Response};
 use discord_client_structs::structs::client::{BuildNumbers, ClientSession};
 use discord_client_utils::find_build_numbers;
 use iana_time_zone::get_timezone;
@@ -19,13 +23,12 @@ use serde::de::DeserializeOwned;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::Mutex;
-use wreq::header::HeaderMap;
-use wreq::{Client, Method, Response};
 
 const API_BASE: &str = "https://discord.com/api/";
 
 pub struct SessionlessClient {
     client: Client,
+    cookie_jar: Arc<Jar>,
     pub api_version: u8,
     locale: String,
     timezone: String,
@@ -50,7 +53,7 @@ impl SessionlessClient {
             Some(build_num) => build_num,
         };
 
-        let (http_client, _) = build_emulated_client(proxy.as_deref())?;
+        let (http_client, cookie_jar) = build_client(proxy.as_deref())?;
 
         let timezone = get_timezone().unwrap_or("America/New_York".to_string());
         let locale = current_locale().unwrap_or("en-US".to_string());
@@ -58,6 +61,7 @@ impl SessionlessClient {
 
         let client = Self {
             client: http_client,
+            cookie_jar,
             api_version: custom_api_version.unwrap_or(DEFAULT_API_VERSION),
             locale,
             timezone,
@@ -228,8 +232,9 @@ impl SessionlessClient {
                 .json(&body_data);
         }
 
-        let resp = request
-            .send()
+        let resp = self
+            .cookie_jar
+            .send(request)
             .await
             .map_err(|e| Box::new(e) as BoxedError)?;
 
@@ -281,68 +286,33 @@ impl SessionlessClient {
         &self,
         req_properties: Option<RequestProperties>,
     ) -> BoxedResult<HeaderMap> {
-        let mut headers = HeaderMap::new();
-
-        headers.insert(
-            "X-Debug-Options",
-            "bugReporterEnabled"
-                .parse()
-                .map_err(|e| Box::new(e) as BoxedError)?,
-        );
-
-        headers.insert(
-            "X-Discord-Locale",
-            self.locale.parse().map_err(|e| Box::new(e) as BoxedError)?,
-        );
-
-        headers.insert(
-            "X-Discord-Timezone",
-            self.timezone
-                .parse()
-                .map_err(|e| Box::new(e) as BoxedError)?,
-        );
-
-        headers.insert(
-            "X-Super-Properties",
-            build_super_props(self.build_numbers.clone(), self.client_session.clone())
-                .parse()
-                .map_err(|e| Box::new(e) as BoxedError)?,
-        );
-
-        if let Some(fingerprint) = self.fingerprint().await {
-            headers.insert(
-                "X-Fingerprint",
-                fingerprint.parse().map_err(|e| Box::new(e) as BoxedError)?,
-            );
-        }
-
+        let mut extra = HeaderMap::new();
+        let mut referer = None;
         if let Some(req_properties) = req_properties {
-            if let Some(referer) = req_properties.referer {
-                headers.insert(
-                    "Referer",
-                    referer
-                        .get_header_value()
-                        .parse()
-                        .map_err(|e| Box::new(e) as BoxedError)?,
-                );
-            }
+            referer = req_properties.referer.map(|r| r.get_header_value());
 
             if let Some(context) = req_properties.context {
-                headers.insert(
-                    "X-Context-Properties",
-                    context
-                        .get_header_value()
-                        .parse()
-                        .map_err(|e| Box::new(e) as BoxedError)?,
-                );
+                extra.insert("x-context-properties", context.get_header_value().parse()?);
             }
 
             if let Some(solved_captcha) = req_properties.solved_captcha {
-                solved_captcha.add_headers(&mut headers);
+                solved_captcha.add_headers(&mut extra);
             }
         }
 
-        Ok(headers)
+        let super_props =
+            build_super_props(self.build_numbers.clone(), self.client_session.clone());
+        let fingerprint = self.fingerprint().await;
+        Ok(RestHeaders {
+            fingerprint: fingerprint.as_deref(),
+            extra,
+            super_properties: Some(&super_props),
+            locale: Some(&self.locale),
+            timezone: Some(&self.timezone),
+            referer: referer.as_deref(),
+            ..Default::default()
+        }
+        .build()?)
     }
 
     pub fn get_http_client(&self) -> &Client {

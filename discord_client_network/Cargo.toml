@@ -12,6 +12,7 @@ reqwest = { version = "=0.13.5", default-features = false, features = ["rustls-n
 rustls = { version = "=0.23.46", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
 tokio-tungstenite = { version = "=0.28.0", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 webpki-roots = "1"
+cookie_store = { version = "0.22", default-features = false, features = ["preserve_order"] }
 tokio = { workspace = true, features = ["net"] }
 
 # not used directly, pinned to the versions linked in Phoenix

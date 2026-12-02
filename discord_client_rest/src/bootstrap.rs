@@ -1,12 +1,13 @@
 use crate::BoxedResult;
 use crate::clearance::{get_clearance_cookie, get_invisible};
-use discord_client_utils::chrome_client_builder;
+use discord_client_network::cookies::Jar;
+use discord_client_network::headers::RestHeaders;
+use discord_client_network::http;
+use discord_client_network::reqwest::{Client, Proxy, redirect};
 use log::warn;
 use regex::Regex;
 use std::sync::Arc;
 use std::time::Duration;
-use wreq::cookie::Jar;
-use wreq::{Client, Proxy, redirect};
 
 pub(crate) const DEFAULT_API_VERSION: u8 = 9;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -18,30 +19,10 @@ pub(crate) struct Bootstrap {
     pub api_version: u8,
 }
 
-fn seed_default_cookies(jar: &Jar) {
-    const DISCORD_URI: &str = "https://discord.com";
-
-    jar.add(
-        "OptanonAlertBoxClosed=2025-11-07T22:31:53.959Z; Domain=discord.com; Path=/",
-        DISCORD_URI,
-    );
-    jar.add("locale=en-US; Domain=discord.com; Path=/", DISCORD_URI);
-    jar.add(
-        "OptanonConsent=isGpcEnabled; Domain=discord.com; Path=/",
-        DISCORD_URI,
-    );
-}
-
-pub(crate) fn build_emulated_client(proxy: Option<&str>) -> BoxedResult<(Client, Arc<Jar>)> {
+pub(crate) fn build_client(proxy: Option<&str>) -> BoxedResult<(Client, Arc<Jar>)> {
     let cookie_jar = Arc::new(Jar::default());
-    seed_default_cookies(&cookie_jar);
-    let mut builder = chrome_client_builder()
-        .gzip(true)
-        .deflate(true)
-        .brotli(true)
-        .zstd(true)
+    let mut builder = http::client_builder()
         .cookie_provider(cookie_jar.clone())
-        .redirect(redirect::Policy::default())
         .connect_timeout(CONNECT_TIMEOUT)
         .timeout(REQUEST_TIMEOUT);
 
@@ -53,7 +34,8 @@ pub(crate) fn build_emulated_client(proxy: Option<&str>) -> BoxedResult<(Client,
 }
 
 pub(crate) fn build_bot_client(proxy: Option<&str>) -> BoxedResult<Client> {
-    let mut builder = Client::builder()
+    let mut builder = http::client_builder()
+        .redirect(redirect::Policy::none())
         .user_agent(concat!(
             "DiscordBot (",
             env!("CARGO_PKG_REPOSITORY"),
@@ -74,6 +56,7 @@ pub(crate) fn build_bot_client(proxy: Option<&str>) -> BoxedResult<Client> {
 async fn fetch_app_shell(client: &Client) -> BoxedResult<String> {
     let resp = client
         .get("https://discord.com/channels/@me")
+        .headers(RestHeaders::default().build()?)
         .send()
         .await?;
 
@@ -129,7 +112,7 @@ pub(crate) async fn bootstrap_client(
     custom_api_version: Option<u8>,
     proxy: Option<&str>,
 ) -> BoxedResult<Bootstrap> {
-    let (client, cookie_jar) = build_emulated_client(proxy)?;
+    let (client, cookie_jar) = build_client(proxy)?;
     let body = fetch_app_shell(&client).await?;
 
     let api_version = match custom_api_version {

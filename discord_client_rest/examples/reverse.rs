@@ -20,8 +20,8 @@ async fn main() {
     info!("Cookies :");
     match client.cookie_jar() {
         Some(jar) => {
-            for cookie in jar.get_all() {
-                info!("  {}: {}", cookie.name(), cookie.value());
+            for (name, value) in jar.get_all() {
+                info!("  {}: {}", name, value);
             }
         }
         None => warn!("No cookies found"),

@@ -45,6 +45,10 @@ use crate::super_prop::build_super_props;
 use crate::{BoxedError, BoxedResult};
 use current_locale::current_locale;
 use derive_builder::Builder;
+use discord_client_network::cookies::Jar;
+use discord_client_network::headers::RestHeaders;
+use discord_client_network::reqwest::header::HeaderMap;
+use discord_client_network::reqwest::{Client, Method, Response};
 use discord_client_structs::parser::parse_id_from_token;
 use discord_client_structs::structs::application::ApplicationCommandIndex;
 use discord_client_structs::structs::client::{BuildNumbers, ClientSession};
@@ -57,9 +61,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Mutex;
-use wreq::cookie::Jar;
-use wreq::header::HeaderMap;
-use wreq::{Client, Method, Response};
 
 const API_BASE: &str = "https://discord.com/api/";
 
@@ -211,17 +212,33 @@ impl RestClient {
             ),
         };
 
+        let timezone = get_timezone().unwrap_or("America/New_York".to_string());
+        let locale = current_locale().unwrap_or("en-US".to_string());
+        let client_session = client_session.unwrap_or_else(|| ClientSession::new());
+
+        let super_props = build_super_props(build_numbers.clone(), client_session.clone());
+        let user_headers = RestHeaders {
+            authorization: Some(&authorization),
+            super_properties: Some(&super_props),
+            locale: Some(&locale),
+            timezone: Some(&timezone),
+            ..Default::default()
+        }
+        .build()?;
+
         if authentication == Authentication::User {
             // get experiments cookies
             // todo: parse assignments
-            let resp = client
+            let request = client
                 .get(format!(
                     "{}v{}/experiments?with_guild_experiments=true",
                     API_BASE, api_version
                 ))
-                .header("Authorization", authorization.clone())
-                .send()
-                .await?;
+                .headers(user_headers.clone());
+            let resp = match &cookie_jar {
+                Some(jar) => jar.send(request).await?,
+                None => request.send().await?,
+            };
             let code = resp.status().as_u16();
             if code == 401 {
                 return Err(Box::from("Invalid token"));
@@ -252,28 +269,19 @@ impl RestClient {
             let _ = resp.text().await?;
         }
 
-        let timezone = get_timezone().unwrap_or("America/New_York".to_string());
-        let locale = current_locale().unwrap_or("en-US".to_string());
-        let client_session = client_session.unwrap_or_else(|| ClientSession::new());
-
         let application_command_index = match authentication {
             Authentication::User => {
                 // get application command index
-                let resp = client
+                let request = client
                     .get(format!(
                         "{}v{}/users/@me/application-command-index",
                         API_BASE, api_version
                     ))
-                    .header("Authorization", authorization.clone())
-                    .header("x-debug-options", "bugReporterEnabled")
-                    .header("x-discord-locale", locale.clone())
-                    .header("x-discord-timezone", timezone.clone())
-                    .header(
-                        "x-super-properties",
-                        build_super_props(build_numbers.clone(), client_session.clone()),
-                    )
-                    .send()
-                    .await?;
+                    .headers(user_headers);
+                let resp = match &cookie_jar {
+                    Some(jar) => jar.send(request).await?,
+                    None => request.send().await?,
+                };
 
                 let code = resp.status().as_u16();
                 if code == 401 {
@@ -644,10 +652,11 @@ impl RestClient {
                 .json(&body_data);
         }
 
-        let resp = request
-            .send()
-            .await
-            .map_err(|e| Box::new(e) as BoxedError)?;
+        let resp = match &self.cookie_jar {
+            Some(jar) => jar.send(request).await,
+            None => request.send().await,
+        }
+        .map_err(|e| Box::new(e) as BoxedError)?;
 
         self.handle_response(resp, &full_url, path).await
     }
@@ -736,72 +745,38 @@ impl RestClient {
     }
 
     fn build_headers(&self, req_properties: Option<RequestProperties>) -> BoxedResult<HeaderMap> {
-        let mut headers = HeaderMap::new();
-
-        headers.insert(
-            "Authorization",
-            self.authorization
-                .parse()
-                .map_err(|e| Box::new(e) as BoxedError)?,
-        );
-
         if self.authentication == Authentication::Bot {
+            let mut headers = HeaderMap::new();
+            headers.insert("authorization", self.authorization.parse()?);
             return Ok(headers);
         }
 
-        headers.insert(
-            "X-Debug-Options",
-            "bugReporterEnabled"
-                .parse()
-                .map_err(|e| Box::new(e) as BoxedError)?,
-        );
-
-        headers.insert(
-            "X-Discord-Locale",
-            self.locale.parse().map_err(|e| Box::new(e) as BoxedError)?,
-        );
-
-        headers.insert(
-            "X-Discord-Timezone",
-            self.timezone
-                .parse()
-                .map_err(|e| Box::new(e) as BoxedError)?,
-        );
-
-        headers.insert(
-            "X-Super-Properties",
-            build_super_props(self.build_numbers.clone(), self.client_session.clone())
-                .parse()
-                .map_err(|e| Box::new(e) as BoxedError)?,
-        );
-
+        let mut extra = HeaderMap::new();
+        let mut referer = None;
         if let Some(req_properties) = req_properties {
-            if let Some(referer) = req_properties.referer {
-                headers.insert(
-                    "Referer",
-                    referer
-                        .get_header_value()
-                        .parse()
-                        .map_err(|e| Box::new(e) as BoxedError)?,
-                );
-            }
+            referer = req_properties.referer.map(|r| r.get_header_value());
 
             if let Some(context) = req_properties.context {
-                headers.insert(
-                    "X-Context-Properties",
-                    context
-                        .get_header_value()
-                        .parse()
-                        .map_err(|e| Box::new(e) as BoxedError)?,
-                );
+                extra.insert("x-context-properties", context.get_header_value().parse()?);
             }
 
             if let Some(solved_captcha) = req_properties.solved_captcha {
-                solved_captcha.add_headers(&mut headers);
+                solved_captcha.add_headers(&mut extra);
             }
         }
 
-        Ok(headers)
+        let super_props =
+            build_super_props(self.build_numbers.clone(), self.client_session.clone());
+        Ok(RestHeaders {
+            authorization: Some(&self.authorization),
+            extra,
+            super_properties: Some(&super_props),
+            locale: Some(&self.locale),
+            timezone: Some(&self.timezone),
+            referer: referer.as_deref(),
+            ..Default::default()
+        }
+        .build()?)
     }
 
     pub fn get_http_client(&self) -> &Client {
