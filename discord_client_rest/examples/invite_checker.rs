@@ -312,7 +312,7 @@ async fn main() -> BoxedResult<()> {
         proxies.into_iter().map(Some).collect()
     };
 
-    let build_numbers = discord_client_utils::phoenix::build_numbers();
+    let build_numbers = discord_client_utils::build_numbers();
 
     let next_proxy = Arc::new(AtomicUsize::new(0));
 

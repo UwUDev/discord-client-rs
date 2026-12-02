@@ -5,7 +5,7 @@ A high-level Rust implementation of the Discord gateway, designed to provide a r
 This crate offers a seamless integration for Discord bot developers, featuring:
 
 - **Zstd-stream decompression** support for Discord's compressed payloads
-- **TLS impersonation** and **HTTP/2 (H2) mimicing** of Chrome to avoid detection
+- **TLS impersonation** and **HTTP/2 (H2) mimicing** of Discord Phoenix to avoid detection
 - Automatic heartbeat with sequence number handling
 - Efficient handling of Discord's WebSocket events
 - Automatic shard management for scalable bot implementations
@@ -35,7 +35,7 @@ discord_client_gateway = "0.1.0"
 
 ```rust
 let token = "CLIENT_TOKEN".to_string();
-let capabilities = 1767421; // Same value as the official web client
+let capabilities = 1767421; // Same value as Discord Phoenix
 let client_build_nubmer = 402402; // You should always use the latest build number
 // you can also fetch the build number from the crate `discord_client_rest`
 

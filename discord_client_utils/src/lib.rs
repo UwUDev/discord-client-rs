@@ -1,99 +1,94 @@
-use discord_client_network::{headers::RestHeaders, http, reqwest::redirect};
-use discord_client_structs::structs::client::BuildNumbers;
-use std::error::Error;
-use std::sync::OnceLock;
+use discord_client_network::headers::USER_AGENT;
+use discord_client_structs::structs::client::{BuildNumbers, ClientSession};
+use serde_json::{Map, Value, json};
+use std::{env, fs};
 
-pub mod phoenix;
+pub const CLIENT_VERSION: &str = "0.0.120";
+pub const ELECTRON_VERSION: &str = "42.7.1";
+pub const CLIENT_BUILD_NUMBER: u32 = 678271;
+pub const NATIVE_BUILD_NUMBER: u32 = 2208;
 
-type BoxedError = Box<dyn Error + Send + Sync>;
-type BoxedResult<T> = Result<T, BoxedError>;
-
-pub const CHROME_MAJOR: &str = "154";
-pub const CHROME_VERSION: &str = "154.0.0.0";
-pub const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36";
-pub const APP_VERSION: &str = "5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36";
-
-// todo: automate discord client versions (i'll make another crate that download the client and parse it)
-pub const DESKTOP_FALLBACK_CLIENT_VERSION: &str = "1.0.9264";
-pub const ELECTRON_VERSION: &str = "42.11.15";
-pub const ELECTRON_CHROME_VERSION: &str = "148.0.7778.280";
-pub const DESKTOP_OS_VERSION: &str = "10.0.26100";
-pub const DESKTOP_OS_SDK_VERSION: &str = "26100";
-pub const DESKTOP_NATIVE_BUILD_NUMBER: u32 = 95452;
-const DESKTOP_MANIFEST_URL: &str = "https://discord.com/api/updates/distributions/app/manifests/latest?channel=stable&platform=win&arch=x64";
-
-pub fn desktop_user_agent(client_version: &str) -> String {
-    format!(
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) discord/{client_version} Chrome/{ELECTRON_CHROME_VERSION} Electron/{ELECTRON_VERSION} Safari/537.36"
-    )
+pub fn build_numbers() -> BuildNumbers {
+    BuildNumbers::new(CLIENT_BUILD_NUMBER, Some(NATIVE_BUILD_NUMBER))
 }
 
-pub async fn desktop_client_version() -> &'static str {
-    static VERSION: OnceLock<String> = OnceLock::new();
-    if let Some(version) = VERSION.get() {
-        return version;
+fn os_version() -> String {
+    fs::read_to_string("/proc/sys/kernel/osrelease")
+        .map(|v| v.trim().to_string())
+        .unwrap_or_else(|_| "6.8.0-60-generic".to_string())
+}
+
+fn distro() -> String {
+    fs::read_to_string("/etc/os-release")
+        .ok()
+        .and_then(|f| {
+            f.lines()
+                .find_map(|l| l.strip_prefix("NAME="))
+                .map(|v| v.trim_matches('"').to_string())
+        })
+        .unwrap_or_else(|| "Ubuntu".to_string())
+}
+
+fn window_manager() -> String {
+    let var = |name| env::var(name).unwrap_or_else(|_| "unknown".to_string());
+    format!("{},{}", var("XDG_CURRENT_DESKTOP"), var("DESKTOP_SESSION"))
+}
+
+fn display_server() -> &'static str {
+    match env::var("XDG_SESSION_TYPE").as_deref() {
+        Ok("x11") => "x11",
+        _ => "wayland",
     }
-    let version = fetch_desktop_client_version()
-        .await
-        .unwrap_or_else(|_| DESKTOP_FALLBACK_CLIENT_VERSION.to_string());
-    VERSION.get_or_init(|| version)
 }
 
-async fn fetch_desktop_client_version() -> BoxedResult<String> {
-    let manifest: serde_json::Value = http::client_builder()
-        .redirect(redirect::Policy::none())
-        .build()?
-        .get(DESKTOP_MANIFEST_URL)
-        .headers(RestHeaders::default().build()?)
-        .send()
-        .await?
-        .json()
-        .await?;
-
-    let parts = manifest["full"]["host_version"]
-        .as_array()
-        .ok_or("Missing host_version")?;
-    Ok(parts
-        .iter()
-        .filter_map(|p| p.as_u64())
-        .map(|p| p.to_string())
-        .collect::<Vec<_>>()
-        .join("."))
+// order matters
+fn properties(build: &BuildNumbers, session: &ClientSession) -> Map<String, Value> {
+    let Value::Object(map) = json!({
+        "os": "Linux",
+        "browser": "Discord Client",
+        "release_channel": "stable",
+        "client_version": CLIENT_VERSION,
+        "os_version": os_version(),
+        "os_version_is_release": true,
+        "os_arch": "x64",
+        "app_arch": "x64",
+        "system_locale": "en-US",
+        "has_client_mods": false,
+        "design_id": 4,
+        "client_launch_id": session.client_launch_id.to_string(),
+        "browser_user_agent": USER_AGENT,
+        "browser_version": ELECTRON_VERSION,
+        "window_manager": window_manager(),
+        "distro": distro(),
+        "runtime_environment": "appimage",
+        "display_server": display_server(),
+        "client_build_number": build.client_build_number,
+        "native_build_number": build.native_build_number.unwrap_or(NATIVE_BUILD_NUMBER),
+        "client_event_source": null,
+        "launch_signature": session.launch_signature.to_string(),
+    }) else {
+        unreachable!()
+    };
+    map
 }
 
-pub async fn find_build_numbers() -> BoxedResult<BuildNumbers> {
-    let client = http::client_builder().cookie_store(true).build()?;
-
-    let res = client
-        .get("https://discord.com/app")
-        .headers(RestHeaders::default().build()?)
-        .send()
-        .await?
-        .text()
-        .await?;
-
-    let client_build_number = res
-        .split("\"BUILD_NUMBER\":\"")
-        .nth(1)
-        .and_then(|s| s.split('"').next())
-        .ok_or("Failed to find BUILD_NUMBER")?
-        .to_string();
-
-    let client_build_number: u32 = client_build_number.parse()?;
-
-    Ok(BuildNumbers {
-        client_build_number,
-        native_build_number: None,
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn test_build_nums() {
-        let build_nums = find_build_numbers().await.unwrap();
-        println!("{:?}", build_nums);
+pub fn super_properties(build: &BuildNumbers, session: &ClientSession, logged_in: bool) -> Value {
+    let mut p = properties(build, session);
+    if logged_in {
+        p.insert(
+            "client_heartbeat_session_id".into(),
+            json!(session.client_heartbeat_session_id.to_string()),
+        );
     }
+    p.insert("client_app_state".into(), json!("focused"));
+    Value::Object(p)
+}
+
+pub fn identify_properties(build: &BuildNumbers, session: &ClientSession) -> Value {
+    let Value::Object(mut p) = super_properties(build, session, true) else {
+        unreachable!()
+    };
+    p.insert("is_fast_connect".into(), json!(false));
+    p.insert("gateway_connect_reasons".into(), json!("AppSkeleton"));
+    Value::Object(p)
 }

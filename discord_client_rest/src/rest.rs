@@ -32,7 +32,7 @@ use crate::api::store::StoreRest;
 use crate::api::user::UserRest;
 use crate::api::voice::VoiceRest;
 use crate::api::webhook::WebhookRest;
-use crate::bootstrap::{DEFAULT_API_VERSION, build_bot_client, build_client};
+use crate::bootstrap::{DEFAULT_API_VERSION, build_client};
 use crate::captcha::{CaptchaRequiredError, SolvedCaptcha};
 use crate::mfa::{MfaRequiredError, MfaVerificationRequest};
 use crate::rate_limit::{RateLimitError, RateLimiter};
@@ -52,80 +52,22 @@ use discord_client_network::reqwest::{Client, Method, Response};
 use discord_client_structs::parser::parse_id_from_token;
 use discord_client_structs::structs::application::ApplicationCommandIndex;
 use discord_client_structs::structs::client::{BuildNumbers, ClientSession};
-use discord_client_utils::phoenix::build_numbers;
+use discord_client_utils::build_numbers;
 use iana_time_zone::get_timezone;
 use log::{error, warn};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Duration;
 use tokio::sync::Mutex;
 
 const API_BASE: &str = "https://discord.com/api/";
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Authentication {
-    User,
-    Bot,
-}
-
-impl Authentication {
-    fn normalize_token(self, token: String) -> BoxedResult<String> {
-        match self {
-            Self::User => Ok(token),
-            Self::Bot => {
-                let token = token.trim();
-                let token = token.strip_prefix("Bot ").unwrap_or(token).trim();
-                if token.is_empty() {
-                    return Err("Invalid token".into());
-                }
-                Ok(token.to_string())
-            }
-        }
-    }
-
-    fn authorization(self, token: &str) -> String {
-        match self {
-            Self::User => token.to_string(),
-            Self::Bot => format!("Bot {}", token),
-        }
-    }
-}
-
-#[derive(Debug)]
-struct SearchIndexingError {
-    retry_after: Duration,
-}
-
-impl std::fmt::Display for SearchIndexingError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Messages are still being indexed")
-    }
-}
-
-impl std::error::Error for SearchIndexingError {}
-
-fn should_retry_search_indexing(authentication: Authentication, status: u16, path: &str) -> bool {
-    authentication == Authentication::Bot && status == 202 && path.ends_with("/messages/search")
-}
-
-fn search_indexing_retry_after(bytes: &[u8]) -> Duration {
-    let retry_after = serde_json::from_slice::<serde_json::Value>(bytes)
-        .ok()
-        .and_then(|body| body["retry_after"].as_f64())
-        .filter(|retry_after| retry_after.is_finite() && *retry_after > 0.0)
-        .unwrap_or(1.0);
-
-    Duration::from_secs_f64(retry_after)
-}
-
 pub struct RestClient {
     authorization: String,
-    authentication: Authentication,
     pub user_id: u64,
     client: Client,
-    cookie_jar: Option<Arc<Jar>>,
+    cookie_jar: Arc<Jar>,
     pub api_version: u8,
     pub application_command_index: Option<ApplicationCommandIndex>,
     locale: String,
@@ -149,61 +91,10 @@ impl RestClient {
         client_session: Option<ClientSession>,
         proxy: Option<String>,
     ) -> BoxedResult<Self> {
-        Self::connect_with_authentication(
-            token,
-            custom_api_version,
-            custom_build_numbers,
-            client_session,
-            proxy,
-            Authentication::User,
-        )
-        .await
-    }
-
-    pub async fn connect_bot(
-        token: String,
-        custom_api_version: Option<u8>,
-        custom_build_numbers: Option<BuildNumbers>,
-        client_session: Option<ClientSession>,
-        proxy: Option<String>,
-    ) -> BoxedResult<Self> {
-        Self::connect_with_authentication(
-            token,
-            custom_api_version,
-            custom_build_numbers,
-            client_session,
-            proxy,
-            Authentication::Bot,
-        )
-        .await
-    }
-
-    async fn connect_with_authentication(
-        token: String,
-        custom_api_version: Option<u8>,
-        custom_build_numbers: Option<BuildNumbers>,
-        client_session: Option<ClientSession>,
-        proxy: Option<String>,
-        authentication: Authentication,
-    ) -> BoxedResult<Self> {
-        let token = authentication.normalize_token(token)?;
         let user_id = parse_id_from_token(&token).map_err(|_| BoxedError::from("Invalid token"))?;
-        let authorization = authentication.authorization(&token);
-
-        let build_numbers = match (authentication, custom_build_numbers) {
-            (_, Some(build_num)) => build_num,
-            (Authentication::User, None) => build_numbers(),
-            (Authentication::Bot, None) => BuildNumbers::new(0, None),
-        };
-
+        let build_numbers = custom_build_numbers.unwrap_or_else(build_numbers);
         let api_version = custom_api_version.unwrap_or(DEFAULT_API_VERSION);
-        let (client, cookie_jar) = match authentication {
-            Authentication::User => {
-                let (client, jar) = build_client(proxy.as_deref())?;
-                (client, Some(jar))
-            }
-            Authentication::Bot => (build_bot_client(proxy.as_deref())?, None),
-        };
+        let (client, cookie_jar) = build_client(proxy.as_deref())?;
 
         let timezone = get_timezone().unwrap_or("America/New_York".to_string());
         let locale = current_locale().unwrap_or("en-US".to_string());
@@ -211,7 +102,7 @@ impl RestClient {
 
         let super_props = build_super_props(&build_numbers, &client_session, true);
         let user_headers = RestHeaders {
-            authorization: Some(&authorization),
+            authorization: Some(&token),
             super_properties: Some(&super_props),
             locale: Some(&locale),
             timezone: Some(&timezone),
@@ -219,88 +110,56 @@ impl RestClient {
         }
         .build()?;
 
-        if authentication == Authentication::User {
-            // get experiments cookies
-            // todo: parse assignments
-            let request = client
-                .get(format!(
-                    "{}v{}/experiments?with_guild_experiments=true",
-                    API_BASE, api_version
-                ))
-                .headers(user_headers.clone());
-            let resp = match &cookie_jar {
-                Some(jar) => jar.send(request).await?,
-                None => request.send().await?,
-            };
-            let code = resp.status().as_u16();
-            if code == 401 {
-                return Err(Box::from("Invalid token"));
-            }
-            if code != 200 {
-                return Err(Box::from(format!(
-                    "Failed to fetch experiments, response code: {}",
-                    code
-                )));
-            }
-            let _ = resp.text().await?; // ignore the response
-        } else {
-            let resp = client
-                .get(format!("{}v{}/users/@me", API_BASE, api_version))
-                .header("Authorization", authorization.clone())
-                .send()
-                .await?;
-            let code = resp.status().as_u16();
-            if code == 401 {
-                return Err(Box::from("Invalid token"));
-            }
-            if code != 200 {
-                return Err(Box::from(format!(
-                    "Failed to fetch current bot, response code: {}",
-                    code
-                )));
-            }
-            let _ = resp.text().await?;
+        // get experiments cookies
+        // todo: parse assignments
+        let request = client
+            .get(format!(
+                "{}v{}/experiments?with_guild_experiments=true",
+                API_BASE, api_version
+            ))
+            .headers(user_headers.clone());
+        let resp = cookie_jar.send(request).await?;
+        let code = resp.status().as_u16();
+        if code == 401 {
+            return Err(Box::from("Invalid token"));
+        }
+        if code != 200 {
+            return Err(Box::from(format!(
+                "Failed to fetch experiments, response code: {}",
+                code
+            )));
+        }
+        let _ = resp.text().await?; // ignore the response
+        // get application command index
+        let request = client
+            .get(format!(
+                "{}v{}/users/@me/application-command-index",
+                API_BASE, api_version
+            ))
+            .headers(user_headers);
+        let resp = cookie_jar.send(request).await?;
+
+        let code = resp.status().as_u16();
+        if code == 401 {
+            return Err(Box::from("Invalid token"));
+        }
+        if code != 200 {
+            return Err(Box::from(format!(
+                "Failed to fetch application command index, response code: {}",
+                code
+            )));
         }
 
-        let application_command_index = match authentication {
-            Authentication::User => {
-                // get application command index
-                let request = client
-                    .get(format!(
-                        "{}v{}/users/@me/application-command-index",
-                        API_BASE, api_version
-                    ))
-                    .headers(user_headers);
-                let resp = match &cookie_jar {
-                    Some(jar) => jar.send(request).await?,
-                    None => request.send().await?,
-                };
-
-                let code = resp.status().as_u16();
-                if code == 401 {
-                    return Err(Box::from("Invalid token"));
-                }
-                if code != 200 {
-                    return Err(Box::from(format!(
-                        "Failed to fetch application command index, response code: {}",
-                        code
-                    )));
-                }
-
-                match resp.json::<ApplicationCommandIndex>().await {
-                    Ok(index) => Some(index),
-                    Err(e) => {
-                        error!("Failed to parse application command index: {}", e);
-                        None
-                    }
-                }
+        let application_command_index = match resp.json::<ApplicationCommandIndex>().await {
+            Ok(index) => Some(index),
+            Err(e) => {
+                error!("Failed to parse application command index: {}", e);
+                None
             }
-            Authentication::Bot => None,
         };
 
         Ok(Self {
-            authorization,
-            authentication,
+            authorization: token,
             user_id,
             client,
             cookie_jar,
@@ -586,14 +445,6 @@ impl RestClient {
                             rate_limit_error.retry_after.as_secs_f64()
                         );
                         continue;
-                    } else if let Some(indexing_error) = e.downcast_ref::<SearchIndexingError>() {
-                        warn!(
-                            "Messages are still being indexed [{}]! Retrying after {:.2} seconds",
-                            path,
-                            indexing_error.retry_after.as_secs_f64()
-                        );
-                        tokio::time::sleep(indexing_error.retry_after).await;
-                        continue;
                     } else {
                         return Err(e);
                     }
@@ -645,20 +496,19 @@ impl RestClient {
                 .json(&body_data);
         }
 
-        let resp = match &self.cookie_jar {
-            Some(jar) => jar.send(request).await,
-            None => request.send().await,
-        }
-        .map_err(|e| Box::new(e) as BoxedError)?;
+        let resp = self
+            .cookie_jar
+            .send(request)
+            .await
+            .map_err(|e| Box::new(e) as BoxedError)?;
 
-        self.handle_response(resp, &full_url, path).await
+        self.handle_response(resp, &full_url).await
     }
 
     async fn handle_response<T: DeserializeOwned + Default>(
         &self,
         resp: Response,
         url: &str,
-        path: &str,
     ) -> BoxedResult<T> {
         let status = resp.status();
         match status.as_u16() {
@@ -685,12 +535,6 @@ impl RestClient {
                 return Err("Invalid token".into());
             }
             204 => return Ok(T::default()),
-            202 if should_retry_search_indexing(self.authentication, status.as_u16(), path) => {
-                let bytes = resp.bytes().await?;
-                return Err(Box::new(SearchIndexingError {
-                    retry_after: search_indexing_retry_after(&bytes),
-                }));
-            }
             200..=299 => (),
             429 => {
                 let bytes = resp.bytes().await?;
@@ -738,12 +582,6 @@ impl RestClient {
     }
 
     fn build_headers(&self, req_properties: Option<RequestProperties>) -> BoxedResult<HeaderMap> {
-        if self.authentication == Authentication::Bot {
-            let mut headers = HeaderMap::new();
-            headers.insert("authorization", self.authorization.parse()?);
-            return Ok(headers);
-        }
-
         let mut extra = HeaderMap::new();
         let mut referer = None;
         if let Some(req_properties) = req_properties {
@@ -775,8 +613,8 @@ impl RestClient {
         &self.client
     }
 
-    pub fn cookie_jar(&self) -> Option<&Arc<Jar>> {
-        self.cookie_jar.as_ref()
+    pub fn cookie_jar(&self) -> &Arc<Jar> {
+        &self.cookie_jar
     }
 }
 

@@ -18,12 +18,7 @@ async fn main() {
     info!("Build Number: {:?}", client.build_numbers);
 
     info!("Cookies :");
-    match client.cookie_jar() {
-        Some(jar) => {
-            for (name, value) in jar.get_all() {
-                info!("  {}: {}", name, value);
-            }
-        }
-        None => warn!("No cookies found"),
+    for (name, value) in client.cookie_jar().get_all() {
+        info!("  {}: {}", name, value);
     }
 }

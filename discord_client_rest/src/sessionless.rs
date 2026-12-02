@@ -15,7 +15,7 @@ use discord_client_network::headers::RestHeaders;
 use discord_client_network::reqwest::header::HeaderMap;
 use discord_client_network::reqwest::{Client, Method, Response};
 use discord_client_structs::structs::client::{BuildNumbers, ClientSession};
-use discord_client_utils::phoenix::build_numbers;
+use discord_client_utils::build_numbers;
 use iana_time_zone::get_timezone;
 use log::{error, warn};
 use serde::Serialize;

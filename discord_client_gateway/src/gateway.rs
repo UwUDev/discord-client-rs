@@ -10,7 +10,7 @@ use discord_client_structs::structs::client::{BuildNumbers, ClientSession};
 use discord_client_structs::structs::user::activity::Activity;
 use discord_client_structs::structs::user::status::StatusType;
 use discord_client_structs::structs::user::status::StatusType::Unknown;
-use discord_client_utils::phoenix::{NATIVE_BUILD_NUMBER, build_numbers, identify_properties};
+use discord_client_utils::{NATIVE_BUILD_NUMBER, build_numbers, identify_properties};
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt, TryStreamExt};
 use serde_json::{Value, json};

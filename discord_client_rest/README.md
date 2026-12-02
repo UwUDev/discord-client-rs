@@ -5,7 +5,7 @@ A high-level Rust implementation of the Discord REST API, designed to provide a 
 This crate offers a seamless integration for Discord bot developers, featuring:
 
 - **Automatic ratelimit handling** for all REST requests
-- **TLS impersonation** and **HTTP/2 (H2) mimicing** of Chrome to avoid detection
+- **TLS impersonation** and **HTTP/2 (H2) mimicing** of Discord Phoenix to avoid detection
 - Automated token login and session management
 - ~~Cloudflare clearance challenge solving~~ not required anymore
 - Efficient handling of Discord's REST responses
@@ -44,15 +44,6 @@ let client = RestClient::connect(
 )
 .await
 .unwrap();
-```
-
-Bot tokens use the same REST APIs through `connect_bot`. The token may be passed with or without
-the `Bot ` authorization prefix:
-
-```rust
-let client = RestClient::connect_bot(token, None, None, None, None)
-    .await
-    .unwrap();
 ```
 
 ### getting API version and build number
