@@ -1,5 +1,6 @@
 use discord_client_network::cookies::Jar;
 use discord_client_network::headers::{RestHeaders, gateway_headers};
+use discord_client_network::reqwest::header::{HeaderMap, HeaderValue};
 use discord_client_network::{http, ws::WsClient};
 use std::sync::Arc;
 use tokio::io::AsyncReadExt;
@@ -22,7 +23,7 @@ fn names(head: &str) -> Vec<&str> {
         .collect()
 }
 
-// order of the remote-auth login POST and of the authenticated GET in Phoenix
+// Phoenix order, merged from several requests
 #[tokio::test]
 async fn rest_order() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -35,7 +36,10 @@ async fn rest_order() {
         .cookie_provider(jar.clone())
         .build()
         .unwrap();
+    let mut extra = HeaderMap::new();
+    extra.insert("x-context-properties", HeaderValue::from_static("ctx"));
     let headers = RestHeaders {
+        extra,
         authorization: Some("token"),
         fingerprint: Some("fp"),
         super_properties: Some("sp"),
@@ -69,6 +73,7 @@ async fn rest_order() {
             "sec-fetch-dest",
             "sec-fetch-mode",
             "sec-fetch-site",
+            "x-context-properties",
             "content-type",
             "cookie",
             "accept",

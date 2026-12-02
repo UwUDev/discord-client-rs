@@ -20,7 +20,6 @@ fn set(
 pub struct RestHeaders<'a> {
     pub authorization: Option<&'a str>,
     pub fingerprint: Option<&'a str>,
-    // position not seen in a Phoenix capture
     pub extra: HeaderMap,
     pub super_properties: Option<&'a str>,
     pub locale: Option<&'a str>,
@@ -34,7 +33,6 @@ impl RestHeaders<'_> {
         let mut h = HeaderMap::new();
         set(&mut h, "authorization", self.authorization)?;
         set(&mut h, "x-fingerprint", self.fingerprint)?;
-        h.extend(self.extra);
         set(&mut h, "user-agent", Some(USER_AGENT))?;
         set(&mut h, "x-super-properties", self.super_properties)?;
         set(&mut h, "accept-language", Some(ACCEPT_LANGUAGE))?;
@@ -49,6 +47,7 @@ impl RestHeaders<'_> {
         set(&mut h, "sec-fetch-dest", Some("empty"))?;
         set(&mut h, "sec-fetch-mode", Some("cors"))?;
         set(&mut h, "sec-fetch-site", Some("same-origin"))?;
+        h.extend(self.extra);
         Ok(h)
     }
 }
