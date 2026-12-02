@@ -1,6 +1,7 @@
 use crate::client_state::ClientState;
 use crate::events::structs::gateway::GatewayPayload;
 use crate::settings::account_status;
+use crate::subscriptions::{GuildSelection, SubscriptionEvents, Subscriptions};
 use crate::utils::*;
 use crate::zstd_stream::ZstdStream;
 use crate::{BoxedError, BoxedResult};
@@ -147,6 +148,7 @@ pub struct GatewayClientBuilder {
     client_build_number: Option<u32>,
     native_build_number: Option<u32>,
     client_session: Option<ClientSession>,
+    subscriptions: Subscriptions,
     previous: Previous,
 }
 
@@ -177,6 +179,23 @@ impl GatewayClientBuilder {
         self
     }
 
+    // after READY
+    pub fn subscribe_guilds(mut self, guilds: GuildSelection) -> Self {
+        self.subscriptions.guilds = guilds;
+        self
+    }
+
+    // joined later
+    pub fn follow_new_guilds(mut self, follow: bool) -> Self {
+        self.subscriptions.follow_new = follow;
+        self
+    }
+
+    pub fn subscription_events(mut self, events: SubscriptionEvents) -> Self {
+        self.subscriptions.events = events;
+        self
+    }
+
     pub async fn connect(self) -> BoxedResult<GatewayClient> {
         GatewayClient::connect_with(self).await
     }
@@ -194,6 +213,7 @@ pub struct GatewayClient {
     pub auth_session_id_hash: Option<String>,
     resume_gateway_url: Option<String>,
     capabilities: u32,
+    subscriptions: Subscriptions,
     build_number: u32,
     native_build_number: Option<u32>,
     last_sequence: Arc<AtomicU32>,
@@ -218,19 +238,6 @@ pub struct GatewayClient {
 }
 
 impl GatewayClient {
-    pub async fn connect(
-        token: String,
-        automatic_reconnect: bool,
-        capabilities: u32,
-        client_build_number: Option<u32>,
-    ) -> BoxedResult<Self> {
-        let mut builder = Self::builder(token)
-            .automatic_reconnect(automatic_reconnect)
-            .capabilities(capabilities);
-        builder.client_build_number = client_build_number;
-        builder.connect().await
-    }
-
     pub fn builder(token: impl Into<String>) -> GatewayClientBuilder {
         GatewayClientBuilder {
             token: token.into(),
@@ -239,6 +246,7 @@ impl GatewayClient {
             client_build_number: None,
             native_build_number: None,
             client_session: None,
+            subscriptions: Subscriptions::default(),
             previous: Previous::default(),
         }
     }
@@ -251,6 +259,7 @@ impl GatewayClient {
             client_build_number,
             native_build_number,
             client_session,
+            subscriptions,
             previous,
         } = builder;
         let user_id = parse_id_from_token(&token).map_err(|_| BoxedError::from("Invalid token"))?;
@@ -314,6 +323,7 @@ impl GatewayClient {
             auth_session_id_hash: None,
             resume_gateway_url: None,
             capabilities,
+            subscriptions,
             build_number,
             native_build_number,
             last_sequence,
@@ -513,6 +523,7 @@ impl GatewayClient {
                             return Err("Broken frame".into());
                         }
                     };
+                    drop(decompress);
                     let text = String::from_utf8(vec)
                         .map_err(|e| BoxedError::from(format!("Invalid utf8 payload: {}", e)))?;
 
@@ -534,7 +545,6 @@ impl GatewayClient {
 
                     // GW asks for a heartbeat
                     if payload.op == 1 {
-                        drop(decompress);
                         self.send_heartbeat().await?;
                         continue;
                     }
@@ -555,6 +565,8 @@ impl GatewayClient {
                     {
                         self.account_status = Some(status);
                     }
+
+                    let new_guilds = self.subscriptions.update(payload.t.as_deref(), &payload.d);
 
                     let event = crate::events::parse_gateway_payload(payload)?;
 
@@ -582,11 +594,9 @@ impl GatewayClient {
                             self.auth_session_id_hash = Some(ready.auth_session_id_hash.clone());
                             self.resume_gateway_url = Some(ready.resume_gateway_url.clone());
                             self.heartbeat_ack.store(true, Ordering::Release);
-                            drop(decompress);
                             self.after_ready().await?;
                         }
                         crate::events::Event::Resumed(_) => {
-                            drop(decompress);
                             self.after_resumed().await?;
                         }
                         crate::events::Event::HeartbeatAck(_) => {
@@ -598,7 +608,6 @@ impl GatewayClient {
                         }
                         crate::events::Event::InvalidSession(_) => {
                             if self.automatic_reconnect {
-                                drop(decompress);
                                 // Phoenix never waits, this avoids an endless identify loop
                                 let wait = if self.invalid_sessions > 0 { 5 } else { 0 };
                                 self.invalid_sessions += 1;
@@ -607,13 +616,13 @@ impl GatewayClient {
                         }
                         crate::events::Event::GatewayReconnect(_) => {
                             if self.automatic_reconnect {
-                                drop(decompress);
                                 self.close_for_reconnect().await;
                                 self.reconnect_at = Some(Instant::now());
                             }
                         }
                         _ => {}
                     }
+                    self.bulk_guild_subscribe(new_guilds).await?;
 
                     return Ok(event);
                 }
@@ -752,6 +761,7 @@ impl GatewayClient {
             client_build_number: Some(self.build_number),
             native_build_number: self.native_build_number,
             client_session: Some(self.client_session.clone()),
+            subscriptions: self.subscriptions.clone(),
             previous: Previous {
                 client_state: self.client_state.clone(),
                 active: Arc::clone(&self.active),
@@ -783,9 +793,9 @@ impl GatewayClient {
     }
 
     pub async fn bulk_guild_subscribe(&mut self, guild_ids: Vec<u64>) -> BoxedResult<()> {
-        let payload = create_op_37(guild_ids);
-
-        self.tx.lock().await.send(encode_frame(payload)).await?;
+        for payload in self.subscriptions.payloads(&guild_ids) {
+            self.send_text(payload).await?;
+        }
         Ok(())
     }
 

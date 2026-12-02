@@ -35,11 +35,12 @@ discord_client_gateway = "0.1.0"
 
 ```rust
 let token = "CLIENT_TOKEN".to_string();
-let capabilities = 1767421; // Same value as Discord Phoenix
-let client_build_nubmer = 402402; // You should always use the latest build number
-// you can also fetch the build number from the crate `discord_client_rest`
 
-let mut client = GatewayClient::connect(token, capabilities, client_build_nubmer)
+// same identify as Discord Phoenix by default
+let mut client = GatewayClient::builder(token)
+    // .automatic_reconnect(false)
+    // .client_session(...) // same session as the REST client
+    .connect()
     .await
     .unwrap();
 ```
@@ -60,25 +61,25 @@ loop {
 
 ### Subscribe to guilds
 
-This example shows how to subscribe to all guilds after receiving the `Ready` event.
+By default, the client subscribes to all guilds, follows the guilds joined later and asks for all event types.
 
-You can just subscribe to the guilds you want to receive events from by giving the guild ids to the `bulk_guild_subscribe` method.
+The builder can change it:
 
 ```rust
-let event = client.next_event().await.unwrap();
-println!("{}", event);
-
-if let Event::Ready(ready) = event {
-    let mut ids: Vec<u64> = Vec::new();
-    let guilds = ready.guilds;
-    for guild in guilds {
-        let guild_id = guild.id;
-        ids.push(guild_id);
-    }
-
-    client.bulk_guild_subscribe(ids).await.unwrap();
-}
+let mut client = GatewayClient::builder(token)
+    .subscribe_guilds(GuildSelection::Only(vec![guild_id])) // or All, None
+    .follow_new_guilds(false)
+    .subscription_events(SubscriptionEvents {
+        member_updates: false, // like Phoenix
+        ..Default::default()
+    })
+    .connect()
+    .await
+    .unwrap();
 ```
+
+You can still call `bulk_guild_subscribe` later with other guild ids.
+
 ## Supported send events
 
 - [x] Identify

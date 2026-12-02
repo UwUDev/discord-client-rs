@@ -1,5 +1,6 @@
 use discord_client_gateway::events::Event;
 use discord_client_gateway::gateway::GatewayClient;
+use discord_client_gateway::subscriptions::GuildSelection;
 use serde::Serialize;
 use std::error::Error;
 use std::sync::Arc;
@@ -40,13 +41,14 @@ fn mask(token: &str) -> String {
 async fn fetch_guilds(token: String, build_number: u32) -> AccountEntry {
     let label = mask(&token);
 
-    let mut client = match GatewayClient::connect(
-        token.clone(),
-        false,
-        CAPABILITIES,
-        Some(build_number),
-    )
-    .await
+    let mut client = match GatewayClient::builder(token.clone())
+        .automatic_reconnect(false)
+        .capabilities(CAPABILITIES)
+        .client_build_number(build_number)
+        .subscribe_guilds(GuildSelection::None)
+        .follow_new_guilds(false)
+        .connect()
+        .await
     {
         Ok(client) => client,
         Err(e) => {

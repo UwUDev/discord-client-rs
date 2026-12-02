@@ -1,5 +1,6 @@
 use discord_client_gateway::events::Event;
 use discord_client_gateway::gateway::GatewayClient;
+use discord_client_gateway::subscriptions::GuildSelection;
 use std::error::Error;
 use std::sync::Arc;
 use std::time::Duration;
@@ -132,7 +133,15 @@ async fn wait_for_outcome(client: &mut GatewayClient) -> Outcome {
 async fn check_token(token: String, build_number: u32, files: Arc<OutputFiles>) {
     let label = mask(&token);
 
-    match GatewayClient::connect(token.clone(), false, CAPABILITIES, Some(build_number)).await {
+    match GatewayClient::builder(token.clone())
+        .automatic_reconnect(false)
+        .capabilities(CAPABILITIES)
+        .client_build_number(build_number)
+        .subscribe_guilds(GuildSelection::None)
+        .follow_new_guilds(false)
+        .connect()
+        .await
+    {
         Err(e) => {
             eprintln!("[dead] {label}: {e}");
             files.append(Bucket::Dead, &token).await;

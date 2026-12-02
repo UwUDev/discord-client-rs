@@ -1,5 +1,6 @@
 use discord_client_gateway::events::Event;
 use discord_client_gateway::gateway::GatewayClient;
+use discord_client_gateway::subscriptions::GuildSelection;
 use discord_client_rest::age_gate::AgeGatedError;
 use discord_client_rest::rest::RestClient;
 use discord_client_structs::structs::client::ClientSession;
@@ -127,13 +128,14 @@ async fn check_token(token: String, out: Arc<Output>) {
         }
     };
 
-    let mut gateway = match GatewayClient::connect(
-        token.clone(),
-        false,
-        CAPABILITIES,
-        Some(rest.build_numbers.client_build_number),
-    )
-    .await
+    let mut gateway = match GatewayClient::builder(token.clone())
+        .automatic_reconnect(false)
+        .capabilities(CAPABILITIES)
+        .client_build_number(rest.build_numbers.client_build_number)
+        .subscribe_guilds(GuildSelection::None)
+        .follow_new_guilds(false)
+        .connect()
+        .await
     {
         Ok(gateway) => gateway,
         Err(e) => {

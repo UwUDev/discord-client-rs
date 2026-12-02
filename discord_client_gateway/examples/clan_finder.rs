@@ -12,7 +12,8 @@ async fn main() {
 
     let token = std::fs::read_to_string("token.txt").unwrap();
 
-    let mut client = GatewayClient::connect(token.clone(), true, 1767421, None)
+    let mut client = GatewayClient::builder(token.clone())
+        .connect()
         .await
         .unwrap();
 
@@ -26,8 +27,6 @@ async fn main() {
                 let guild_id = guild.id;
                 ids.push(guild_id);
             }
-
-            client.bulk_guild_subscribe(ids.clone()).await.unwrap();
         }
 
         if let Event::Ready(ready) = event.clone() {

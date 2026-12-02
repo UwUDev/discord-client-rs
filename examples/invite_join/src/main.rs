@@ -1,4 +1,5 @@
 use discord_client_gateway::gateway::GatewayClient;
+use discord_client_gateway::subscriptions::GuildSelection;
 use discord_client_rest::captcha::{CaptchaRequiredError, SolvedCaptcha};
 use discord_client_rest::rest::RestClient;
 use discord_client_structs::structs::client::ClientSession;
@@ -24,14 +25,14 @@ async fn run() {
         .unwrap();
 
     let gateway_client = Arc::new(Mutex::new(
-        GatewayClient::connect(
-            token,
-            false,
-            1767421,
-            Some(rest_client.build_numbers.client_build_number),
-        )
-        .await
-        .unwrap(),
+        GatewayClient::builder(token)
+            .automatic_reconnect(false)
+            .client_build_number(rest_client.build_numbers.client_build_number)
+            .subscribe_guilds(GuildSelection::None)
+            .follow_new_guilds(false)
+            .connect()
+            .await
+            .unwrap(),
     ));
 
     let user_id = rest_client.user_id;

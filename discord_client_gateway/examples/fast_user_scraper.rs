@@ -9,9 +9,7 @@ async fn main() {
 
     let start = Instant::now();
 
-    let mut client = GatewayClient::connect(token, true, 1767421, None)
-        .await
-        .unwrap();
+    let mut client = GatewayClient::builder(token).connect().await.unwrap();
 
     let mut ids: Vec<u64> = Vec::new();
     for _ in 0..2 {
@@ -22,8 +20,6 @@ async fn main() {
                 let guild_id = guild.id;
                 ids.push(guild_id);
             }
-
-            client.bulk_guild_subscribe(ids.clone()).await.unwrap();
         }
     }
 
