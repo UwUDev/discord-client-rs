@@ -12,6 +12,7 @@ pub mod rest;
 pub mod sessionless;
 pub mod structs;
 pub mod super_prop;
+mod transport;
 
 type BoxedError = Box<dyn Error + Send + Sync>;
 type BoxedResult<T> = Result<T, BoxedError>;
