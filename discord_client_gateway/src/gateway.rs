@@ -22,14 +22,17 @@ use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
-use tokio::sync::Mutex;
-use tokio::time::{Duration, Instant, sleep_until};
+use tokio::sync::{Mutex, Notify};
+use tokio::time::{Duration, Instant, sleep_until, timeout};
 
 // shared so that reconnections resume the TLS session
 async fn open_websocket(url: String) -> BoxedResult<WebSocket> {
     static CLIENT: OnceLock<WsClient> = OnceLock::new();
     let client = CLIENT.get_or_init(WsClient::new);
-    Ok(client.connect(&url, gateway_headers()).await?.0)
+    limit(CONNECT_TIMEOUT, async {
+        Ok(client.connect(&url, gateway_headers()).await?.0)
+    })
+    .await
 }
 
 fn gateway_url(base: &str) -> String {
@@ -44,6 +47,24 @@ const QOS_VERSION: u32 = 31;
 const MIN_BACKOFF: u64 = 1_000;
 const MAX_BACKOFF: u64 = 60_000;
 const MAX_RESUME_ATTEMPTS: u32 = 4;
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+const SEND_TIMEOUT: Duration = Duration::from_secs(10);
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
+
+type Sink = Arc<Mutex<SplitSink<WebSocket, Message>>>;
+
+async fn limit<T>(
+    duration: Duration,
+    future: impl Future<Output = BoxedResult<T>>,
+) -> BoxedResult<T> {
+    timeout(duration, future)
+        .await
+        .unwrap_or_else(|_| Err("Timed out".into()))
+}
+
+async fn send_frame(tx: &Sink, frame: Message) -> BoxedResult<()> {
+    Ok(tx.lock().await.send(frame).await?)
+}
 
 // 1 to 3 times the last delay, like Phoenix
 fn next_backoff(last: u64) -> u64 {
@@ -205,7 +226,7 @@ pub struct GatewayClient {
     token: String,
     pub user_id: u64,
     rx: Arc<Mutex<SplitStream<WebSocket>>>,
-    tx: Arc<Mutex<SplitSink<WebSocket, Message>>>,
+    tx: Sink,
     decompressor: Arc<Mutex<ZstdStream>>,
     pub heartbeat_interval: u64,
     pub session_id: Option<String>,
@@ -218,6 +239,8 @@ pub struct GatewayClient {
     native_build_number: Option<u32>,
     last_sequence: Arc<AtomicU32>,
     heartbeat_ack: Arc<AtomicBool>,
+    // no heartbeat answer
+    dead: Arc<Notify>,
     automatic_reconnect: bool,
     heartbeat_handle: Option<tokio::task::JoinHandle<()>>,
     pub status: StatusType,
@@ -292,21 +315,26 @@ impl GatewayClient {
             &previous.client_state,
             previous.active.load(Ordering::Relaxed),
         );
-        tx.send(encode_frame(identify))
-            .await
-            .map_err(|e| BoxedError::from(format!("Failed to send identify: {}", e)))?;
+        limit(SEND_TIMEOUT, async {
+            Ok(tx.send(encode_frame(identify)).await?)
+        })
+        .await
+        .map_err(|e| BoxedError::from(format!("Failed to send identify: {}", e)))?;
 
         let mut decompress = ZstdStream::new()?;
-        let heartbeat_interval = read_hello(&mut rx, &mut decompress).await?;
+        let heartbeat_interval =
+            limit(CONNECT_TIMEOUT, read_hello(&mut rx, &mut decompress)).await?;
         let tx = Arc::new(Mutex::new(tx));
 
         let last_sequence = Arc::new(AtomicU32::new(0));
         let heartbeat_ack = Arc::new(AtomicBool::new(true));
+        let dead = Arc::new(Notify::new());
 
         let heartbeat_handle = Self::spawn_heartbeat(
             Arc::clone(&tx),
             Arc::clone(&last_sequence),
             Arc::clone(&heartbeat_ack),
+            Arc::clone(&dead),
             Arc::clone(&previous.active),
             heartbeat_interval,
         );
@@ -328,6 +356,7 @@ impl GatewayClient {
             native_build_number,
             last_sequence,
             heartbeat_ack,
+            dead,
             automatic_reconnect,
             heartbeat_handle: Some(heartbeat_handle),
             status: previous.status,
@@ -349,9 +378,10 @@ impl GatewayClient {
     }
 
     fn spawn_heartbeat(
-        tx: Arc<Mutex<SplitSink<WebSocket, Message>>>,
+        tx: Sink,
         last_sequence: Arc<AtomicU32>,
         heartbeat_ack: Arc<AtomicBool>,
+        dead: Arc<Notify>,
         active: Arc<AtomicBool>,
         heartbeat_interval: u64,
     ) -> tokio::task::JoinHandle<()> {
@@ -368,13 +398,15 @@ impl GatewayClient {
                 delay = heartbeat_interval;
 
                 if !heartbeat_ack.swap(false, Ordering::AcqRel) {
-                    let _ = tx.lock().await.close().await;
+                    dead.notify_one();
                     break;
                 }
 
                 let payload = create_heartbeat(&last_sequence, active.load(Ordering::Relaxed));
 
-                if tx.lock().await.send(encode_frame(payload)).await.is_err() {
+                let sent = limit(SEND_TIMEOUT, send_frame(&tx, encode_frame(payload))).await;
+                if sent.is_err() {
+                    dead.notify_one();
                     break;
                 }
             }
@@ -385,7 +417,7 @@ impl GatewayClient {
         if let Some(handle) = self.heartbeat_handle.take() {
             handle.abort();
         }
-        let _ = self.tx.lock().await.close().await;
+        let _ = timeout(CLOSE_TIMEOUT, async { self.tx.lock().await.close().await }).await;
     }
 
     pub async fn resume(&mut self) -> BoxedResult<()> {
@@ -400,10 +432,14 @@ impl GatewayClient {
         let websocket =
             open_websocket(gateway_url(&format!("{}/", url.trim_end_matches('/')))).await?;
         let (mut tx, mut rx) = websocket.split();
-        tx.send(encode_frame(payload)).await?;
+        limit(SEND_TIMEOUT, async {
+            Ok(tx.send(encode_frame(payload)).await?)
+        })
+        .await?;
 
         let mut decompress = ZstdStream::new()?;
-        let heartbeat_interval = read_hello(&mut rx, &mut decompress).await?;
+        let heartbeat_interval =
+            limit(CONNECT_TIMEOUT, read_hello(&mut rx, &mut decompress)).await?;
         let tx = Arc::new(Mutex::new(tx));
 
         self.teardown_connection().await;
@@ -413,20 +449,26 @@ impl GatewayClient {
         self.decompressor = Arc::new(Mutex::new(decompress));
         self.heartbeat_interval = heartbeat_interval;
         self.heartbeat_ack = Arc::new(AtomicBool::new(true));
+        self.dead = Arc::new(Notify::new());
         self.heartbeat_handle = Some(Self::spawn_heartbeat(
             Arc::clone(&self.tx),
             Arc::clone(&self.last_sequence),
             Arc::clone(&self.heartbeat_ack),
+            Arc::clone(&self.dead),
             Arc::clone(&self.active),
             heartbeat_interval,
         ));
         Ok(())
     }
 
-    async fn schedule_reconnect(&mut self) {
+    fn plan_reconnect(&mut self) {
         self.backoff = next_backoff(self.backoff);
         self.reconnect_at = Some(Instant::now() + Duration::from_millis(self.backoff));
         self.identify_at = None;
+    }
+
+    async fn schedule_reconnect(&mut self) {
+        self.plan_reconnect();
         self.teardown_connection().await;
     }
 
@@ -477,7 +519,22 @@ impl GatewayClient {
 
             let message = {
                 let mut rx_guard = self.rx.lock().await;
-                rx_guard.next().await
+                tokio::select! {
+                    biased;
+                    message = rx_guard.next() => Some(message),
+                    _ = self.dead.notified() => None,
+                }
+            };
+
+            let Some(message) = message else {
+                if self.automatic_reconnect {
+                    self.plan_reconnect();
+                    self.close_for_reconnect().await;
+                    continue;
+                }
+                self.dead.notify_one();
+                self.teardown_connection().await;
+                return Err("Connection lost".into());
             };
 
             let message = match message {
@@ -644,7 +701,7 @@ impl GatewayClient {
                         self.schedule_reconnect().await;
                         continue;
                     } else {
-                        self.tx.lock().await.close().await?;
+                        self.teardown_connection().await;
                         return Err(format!("Closed: {:?}", frame).into());
                     }
                 }
@@ -702,7 +759,11 @@ impl GatewayClient {
             code: 4000.into(),
             reason: "reconnect".into(),
         };
-        let _ = self.tx.lock().await.send(Message::Close(Some(frame))).await;
+        let _ = timeout(
+            CLOSE_TIMEOUT,
+            send_frame(&self.tx, Message::Close(Some(frame))),
+        )
+        .await;
     }
 
     pub fn is_active(&self) -> bool {
@@ -747,10 +808,13 @@ impl GatewayClient {
         if let Some(handle) = self.heartbeat_handle.take() {
             handle.abort();
         }
-        let mut tx = self.tx.lock().await;
-        tx.send(Message::Close(None)).await?;
-        tx.close().await?;
-        Ok(())
+        limit(CLOSE_TIMEOUT, async {
+            let mut tx = self.tx.lock().await;
+            tx.send(Message::Close(None)).await?;
+            tx.close().await?;
+            Ok(())
+        })
+        .await
     }
 
     pub async fn reconnect(&mut self) -> BoxedResult<()> {
@@ -788,8 +852,7 @@ impl GatewayClient {
     ) -> BoxedResult<()> {
         let payload = create_op_14(guild_id, channels, true, false, true);
 
-        self.tx.lock().await.send(encode_frame(payload)).await?;
-        Ok(())
+        self.send_text(payload).await
     }
 
     pub async fn bulk_guild_subscribe(&mut self, guild_ids: Vec<u64>) -> BoxedResult<()> {
@@ -810,8 +873,7 @@ impl GatewayClient {
         let payload = create_op_4(guild_id, channel_id, self_mute, self_deaf, self_video);
         self.last_voice_state = payload.clone();
 
-        self.tx.lock().await.send(encode_frame(payload)).await?;
-        Ok(())
+        self.send_text(payload).await
     }
 
     pub async fn create_stream(
@@ -823,41 +885,35 @@ impl GatewayClient {
     ) -> BoxedResult<()> {
         let payload = create_op_18(stream_type, guild_id, channel_id, preferred_region);
 
-        self.tx.lock().await.send(encode_frame(payload)).await?;
-        Ok(())
+        self.send_text(payload).await
     }
 
     pub async fn delete_stream(&mut self, stream_key: &str) -> BoxedResult<()> {
         let payload = create_stream_key_op(19, stream_key);
 
-        self.tx.lock().await.send(encode_frame(payload)).await?;
-        Ok(())
+        self.send_text(payload).await
     }
 
     pub async fn watch_stream(&mut self, stream_key: &str) -> BoxedResult<()> {
         let payload = create_stream_key_op(20, stream_key);
 
-        self.tx.lock().await.send(encode_frame(payload)).await?;
-        Ok(())
+        self.send_text(payload).await
     }
 
     pub async fn ping_stream_server(&mut self, stream_key: &str) -> BoxedResult<()> {
         let payload = create_stream_key_op(21, stream_key);
 
-        self.tx.lock().await.send(encode_frame(payload)).await?;
-        Ok(())
+        self.send_text(payload).await
     }
 
     pub async fn set_stream_paused(&mut self, stream_key: &str, paused: bool) -> BoxedResult<()> {
         let payload = create_op_22(stream_key, paused);
 
-        self.tx.lock().await.send(encode_frame(payload)).await?;
-        Ok(())
+        self.send_text(payload).await
     }
 
     async fn send_text(&mut self, payload: String) -> BoxedResult<()> {
-        self.tx.lock().await.send(encode_frame(payload)).await?;
-        Ok(())
+        limit(SEND_TIMEOUT, send_frame(&self.tx, encode_frame(payload))).await
     }
 
     pub async fn update_lobby_voice_states(
@@ -973,8 +1029,7 @@ impl GatewayClient {
     pub async fn request_channel_statuses(&mut self, guild_id: u64) -> BoxedResult<()> {
         let payload = create_op_36(guild_id);
 
-        self.tx.lock().await.send(encode_frame(payload)).await?;
-        Ok(())
+        self.send_text(payload).await
     }
 
     pub async fn request_last_messages(
@@ -984,8 +1039,7 @@ impl GatewayClient {
     ) -> BoxedResult<()> {
         let payload = create_op_34(guild_id, channel_ids);
 
-        self.tx.lock().await.send(encode_frame(payload)).await?;
-        Ok(())
+        self.send_text(payload).await
     }
 
     pub async fn search_recent_members(
@@ -997,8 +1051,7 @@ impl GatewayClient {
     ) -> BoxedResult<()> {
         let payload = create_op_35(guild_id, query, continuation_token, nonce);
 
-        self.tx.lock().await.send(encode_frame(payload)).await?;
-        Ok(())
+        self.send_text(payload).await
     }
 
     pub async fn request_guild_members(
@@ -1018,8 +1071,7 @@ impl GatewayClient {
 
         let payload = create_op_8(guild_id, query, limit, presences, user_ids, nonce);
 
-        self.tx.lock().await.send(encode_frame(payload)).await?;
-        Ok(())
+        self.send_text(payload).await
     }
 
     pub async fn send_remote_command<T: serde::Serialize>(
@@ -1029,15 +1081,13 @@ impl GatewayClient {
     ) -> BoxedResult<()> {
         let payload = create_op_29(target_session_id, payload);
 
-        self.tx.lock().await.send(encode_frame(payload)).await?;
-        Ok(())
+        self.send_text(payload).await
     }
 
     pub async fn request_soundboard_sounds(&mut self, guild_ids: Vec<u64>) -> BoxedResult<()> {
         let payload = create_op_31(guild_ids);
 
-        self.tx.lock().await.send(encode_frame(payload)).await?;
-        Ok(())
+        self.send_text(payload).await
     }
 
     pub async fn update_presence(&mut self) -> BoxedResult<()> {
@@ -1050,8 +1100,7 @@ impl GatewayClient {
 
         println!("Payload: {}", payload);
 
-        self.tx.lock().await.send(encode_frame(payload)).await?;
-        Ok(())
+        self.send_text(payload).await
     }
 
     fn background_status(&self) -> StatusType {
@@ -1078,6 +1127,14 @@ impl GatewayClient {
     pub async fn clear_game_activity(&mut self) -> BoxedResult<()> {
         let status = self.background_status();
         self.send_text(create_game_presence(status, None)).await
+    }
+}
+
+impl Drop for GatewayClient {
+    fn drop(&mut self) {
+        if let Some(handle) = self.heartbeat_handle.take() {
+            handle.abort();
+        }
     }
 }
 
