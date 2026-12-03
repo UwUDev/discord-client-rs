@@ -55,6 +55,14 @@ impl RateLimiter {
         }
     }
 
+    pub(crate) fn in_use(&self) -> bool {
+        Arc::strong_count(&self.route_mutex) > 1
+            || match self.retry_until.try_lock() {
+                Ok(retry_until) => retry_until.is_some_and(|time| time > Instant::now()),
+                Err(_) => true,
+            }
+    }
+
     pub(crate) async fn wait_if_needed(&self) {
         loop {
             let now = Instant::now();

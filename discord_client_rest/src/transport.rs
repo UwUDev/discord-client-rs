@@ -18,6 +18,7 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 
 pub(crate) const API_BASE: &str = "https://discord.com/api/";
+const MAX_IDLE_ROUTES: usize = 256;
 
 pub(crate) struct ApiRequest<'a, B> {
     pub(crate) method: Method,
@@ -92,6 +93,9 @@ impl Transport {
         if let Some(limiter) = limiters.get(route) {
             limiter.clone()
         } else {
+            if limiters.len() >= MAX_IDLE_ROUTES {
+                limiters.retain(|_, limiter| limiter.in_use());
+            }
             let limiter = RateLimiter::new();
             limiters.insert(route.to_string(), limiter.clone());
             limiter
@@ -220,4 +224,29 @@ pub(crate) fn extra_headers(properties: Option<RequestProperties>) -> BoxedResul
         }
     }
     Ok(extra)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn forgets_idle_routes() {
+        let transport = Transport::new(None, true).unwrap();
+        let limited = transport.get_route_limiter("limited").await;
+        limited.update(Duration::from_secs(60)).await;
+        drop(limited);
+        let held = transport.get_route_limiter("held").await;
+        for i in 0..10_000 {
+            transport.get_route_limiter(&format!("messages/{i}")).await;
+        }
+        let limiters = transport.route_rate_limiters.lock().await;
+        assert!(limiters.len() <= MAX_IDLE_ROUTES);
+        assert!(limiters.contains_key("limited"));
+        assert!(Arc::ptr_eq(
+            &limiters["held"].route_mutex,
+            &held.route_mutex
+        ));
+    }
 }
