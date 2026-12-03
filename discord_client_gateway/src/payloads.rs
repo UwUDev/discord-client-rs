@@ -1,7 +1,11 @@
+use crate::client_state::ClientState;
+use discord_client_structs::structs::client::{BuildNumbers, ClientSession};
 use discord_client_structs::structs::user::activity::Activity;
 use discord_client_structs::structs::user::status::StatusType;
+use discord_client_utils::identify_properties;
 use serde_json::{Value, json};
 use std::str::FromStr;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 pub(crate) fn create_op_14(
     guild_id: u64,
@@ -418,4 +422,90 @@ pub(crate) fn create_op_43(guild_id: u64, fields: Vec<String>) -> String {
         "d": { "guild_id": guild_id.to_string(), "fields": fields }
     })
     .to_string()
+}
+
+const QOS_VERSION: u32 = 31;
+pub(crate) const NO_VOICE: &str = r#"{"op":4,"d":{"guild_id":null,"channel_id":null,"self_mute":false,"self_deaf":false,"self_video":false,"flags":2}}"#;
+
+pub(crate) fn create_identify(
+    token: &str,
+    capabilities: u32,
+    build: &BuildNumbers,
+    session: &ClientSession,
+    presence: Value,
+    client_state: &ClientState,
+    active: bool,
+) -> String {
+    let d = json!({
+        "token": token,
+        "capabilities": capabilities,
+        "properties": identify_properties(build, session),
+        "presence": presence,
+        "compress": false,
+        "client_state": client_state.to_json(),
+        // protobuf, says if the client is active
+        "qos_token": if active { "CgIIAQ==" } else { "CgA=" },
+    });
+    json!({ "op": 2, "d": d }).to_string()
+}
+
+pub(crate) fn create_presence(
+    since: u64,
+    activities: &[Activity],
+    status: StatusType,
+    afk: bool,
+) -> Value {
+    json!({
+        "status": status.as_str(),
+        "since": since,
+        "activities": activities,
+        "afk": afk,
+    })
+}
+
+pub(crate) fn create_heartbeat(last_sequence: &AtomicU32, active: bool) -> String {
+    let seq = match last_sequence.load(Ordering::Relaxed) {
+        0 => None,
+        seq => Some(seq),
+    };
+    let reasons = match active {
+        true => vec!["foregrounded".to_string()],
+        false => Vec::new(),
+    };
+    create_op_40(seq, QOS_VERSION, active, reasons)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use discord_client_structs::structs::user::status::StatusType::Unknown;
+    use discord_client_utils::build_numbers;
+
+    #[test]
+    fn identify_matches_phoenix() {
+        let identify = create_identify(
+            "token",
+            1767421,
+            &build_numbers(),
+            &ClientSession::new(),
+            create_presence(0, &[], Unknown, false),
+            &ClientState::default(),
+            true,
+        );
+        let json: Value = serde_json::from_str(&identify).unwrap();
+        let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+        assert_eq!(keys(&json), ["op", "d"]);
+        assert_eq!(
+            keys(&json["d"]).join(" "),
+            "token capabilities properties presence compress client_state qos_token"
+        );
+        assert_eq!(
+            keys(&json["d"]["properties"]).join(" "),
+            "os browser release_channel client_version os_version os_version_is_release os_arch \
+             app_arch system_locale has_client_mods design_id client_launch_id browser_user_agent \
+             browser_version window_manager distro runtime_environment display_server \
+             client_build_number native_build_number client_event_source launch_signature \
+             client_heartbeat_session_id client_app_state is_fast_connect gateway_connect_reasons"
+        );
+    }
 }
