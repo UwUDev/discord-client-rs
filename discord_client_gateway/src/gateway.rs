@@ -17,7 +17,7 @@ use connection::Sink;
 use discord_client_network::tungstenite::Message;
 use discord_client_network::tungstenite::protocol::CloseFrame;
 use discord_client_network::ws::WebSocket;
-use discord_client_structs::structs::client::ClientSession;
+use discord_client_structs::structs::client::{ClientProfile, ClientSession};
 use discord_client_structs::structs::user::activity::Activity;
 use discord_client_structs::structs::user::status::StatusType::{self, Unknown};
 use futures_util::StreamExt;
@@ -38,10 +38,8 @@ pub struct GatewayClient {
     pub analytics_token: Option<String>,
     pub auth_session_id_hash: Option<String>,
     resume_gateway_url: Option<String>,
-    capabilities: u32,
     subscriptions: Subscriptions,
-    build_number: u32,
-    native_build_number: Option<u32>,
+    profile: ClientProfile,
     last_sequence: Arc<AtomicU32>,
     heartbeat_ack: Arc<AtomicBool>,
     // no heartbeat answer
@@ -70,7 +68,8 @@ impl GatewayClient {
         GatewayClientBuilder {
             token: token.into(),
             automatic_reconnect: true,
-            capabilities: 1767421,
+            profile: ClientProfile::default(),
+            capabilities: None,
             client_build_number: None,
             native_build_number: None,
             client_session: None,

@@ -27,7 +27,7 @@ async fn run() {
     let gateway_client = Arc::new(Mutex::new(
         GatewayClient::builder(token)
             .automatic_reconnect(false)
-            .client_build_number(rest_client.build_numbers.client_build_number)
+            .client_build_number(rest_client.profile.client_build_number)
             .subscribe_guilds(GuildSelection::None)
             .follow_new_guilds(false)
             .connect()

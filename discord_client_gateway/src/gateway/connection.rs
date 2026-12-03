@@ -8,9 +8,8 @@ use discord_client_network::tungstenite::Message;
 use discord_client_network::tungstenite::protocol::CloseFrame;
 use discord_client_network::ws::{WebSocket, WsClient};
 use discord_client_structs::parser::parse_id_from_token;
-use discord_client_structs::structs::client::{BuildNumbers, ClientSession};
+use discord_client_structs::structs::client::{ClientProfile, ClientSession};
 use discord_client_structs::structs::user::status::StatusType::Unknown;
-use discord_client_utils::{NATIVE_BUILD_NUMBER, build_numbers};
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt, TryStreamExt};
 use serde_json::Value;
@@ -29,11 +28,12 @@ const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 pub type Sink = Arc<Mutex<SplitSink<WebSocket, Message>>>;
 
 // shared so that reconnections resume the TLS session
-async fn open_websocket(url: String) -> BoxedResult<WebSocket> {
+async fn open_websocket(url: String, profile: &ClientProfile) -> BoxedResult<WebSocket> {
     static CLIENT: OnceLock<WsClient> = OnceLock::new();
     let client = CLIENT.get_or_init(WsClient::new);
+    let headers = gateway_headers(&profile.user_agent)?;
     limit(CONNECT_TIMEOUT, async {
-        Ok(client.connect(&url, gateway_headers()).await?.0)
+        Ok(client.connect(&url, headers).await?.0)
     })
     .await
 }
@@ -88,6 +88,7 @@ impl GatewayClient {
         let GatewayClientBuilder {
             token,
             automatic_reconnect,
+            mut profile,
             capabilities,
             client_build_number,
             native_build_number,
@@ -97,21 +98,19 @@ impl GatewayClient {
         } = builder;
         let user_id = parse_id_from_token(&token).map_err(|_| BoxedError::from("Invalid token"))?;
 
-        let client_session = client_session.unwrap_or_else(ClientSession::new);
-        let build = BuildNumbers::new(
-            client_build_number.unwrap_or(build_numbers().client_build_number),
-            Some(native_build_number.unwrap_or(NATIVE_BUILD_NUMBER)),
-        );
-        let build_number = build.client_build_number;
+        profile.capabilities = capabilities.unwrap_or(profile.capabilities);
+        profile.client_build_number = client_build_number.unwrap_or(profile.client_build_number);
+        profile.native_build_number = native_build_number.unwrap_or(profile.native_build_number);
+        let client_session =
+            client_session.unwrap_or_else(|| ClientSession::with_profile(&profile));
 
-        let websocket = open_websocket(gateway_url("wss://gateway.discord.gg/")).await?;
+        let websocket = open_websocket(gateway_url("wss://gateway.discord.gg/"), &profile).await?;
         let (mut tx, mut rx) = websocket.split();
 
         // Phoenix does not wait for hello
         let identify = create_identify(
             &token,
-            capabilities,
-            &build,
+            &profile,
             &client_session,
             create_presence(
                 previous.idling_millis,
@@ -160,10 +159,8 @@ impl GatewayClient {
             analytics_token: None,
             auth_session_id_hash: None,
             resume_gateway_url: None,
-            capabilities,
+            profile,
             subscriptions,
-            build_number,
-            native_build_number,
             last_sequence,
             heartbeat_ack,
             dead,
@@ -239,8 +236,11 @@ impl GatewayClient {
         let sequence = self.last_sequence.load(Ordering::Relaxed);
         let payload = create_op_6(self.token.as_str(), session_id, sequence);
 
-        let websocket =
-            open_websocket(gateway_url(&format!("{}/", url.trim_end_matches('/')))).await?;
+        let websocket = open_websocket(
+            gateway_url(&format!("{}/", url.trim_end_matches('/'))),
+            &self.profile,
+        )
+        .await?;
         let (mut tx, mut rx) = websocket.split();
         limit(SEND_TIMEOUT, async {
             Ok(tx.send(encode_frame(payload)).await?)
@@ -320,9 +320,10 @@ impl GatewayClient {
         let mut new_client = Self::connect_with(GatewayClientBuilder {
             token: self.token.clone(),
             automatic_reconnect: self.automatic_reconnect,
-            capabilities: self.capabilities,
-            client_build_number: Some(self.build_number),
-            native_build_number: self.native_build_number,
+            profile: self.profile.clone(),
+            capabilities: None,
+            client_build_number: None,
+            native_build_number: None,
             client_session: Some(self.client_session.clone()),
             subscriptions: self.subscriptions.clone(),
             previous: Previous {
@@ -345,14 +346,9 @@ impl GatewayClient {
     }
 
     pub async fn identify_again(&mut self) -> BoxedResult<()> {
-        let build = BuildNumbers::new(
-            self.build_number,
-            Some(self.native_build_number.unwrap_or(NATIVE_BUILD_NUMBER)),
-        );
         let identify = create_identify(
             &self.token,
-            self.capabilities,
-            &build,
+            &self.profile,
             &self.client_session,
             create_presence(
                 self.idling_millis,

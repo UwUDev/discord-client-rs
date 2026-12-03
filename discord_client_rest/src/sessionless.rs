@@ -8,8 +8,8 @@ use crate::transport::{ApiRequest, Transport, extra_headers};
 use discord_client_network::headers::RestHeaders;
 use discord_client_network::reqwest::header::HeaderMap;
 use discord_client_network::reqwest::{Client, Method};
-use discord_client_structs::structs::client::{BuildNumbers, ClientSession};
-use discord_client_utils::{LOCALE, build_numbers};
+use discord_client_structs::structs::client::{ClientProfile, ClientSession};
+use discord_client_utils::LOCALE;
 use iana_time_zone::get_timezone;
 use log::warn;
 use serde::Serialize;
@@ -21,7 +21,7 @@ pub struct SessionlessClient {
     transport: Transport,
     pub api_version: u8,
     timezone: String,
-    pub build_numbers: BuildNumbers,
+    pub profile: ClientProfile,
     client_session: ClientSession,
     fingerprint: Mutex<Option<String>>,
 }
@@ -29,24 +29,25 @@ pub struct SessionlessClient {
 impl SessionlessClient {
     pub async fn connect(
         custom_api_version: Option<u8>,
-        custom_build_numbers: Option<BuildNumbers>,
+        custom_profile: Option<ClientProfile>,
         client_session: Option<ClientSession>,
         fingerprint: Option<String>,
         proxy: Option<String>,
         auto_fingerprint: bool,
     ) -> BoxedResult<Self> {
-        let build_numbers = custom_build_numbers.unwrap_or_else(|| build_numbers());
+        let profile = custom_profile.unwrap_or_default();
 
         let transport = Transport::new(proxy.as_deref(), false)?;
 
         let timezone = get_timezone().unwrap_or("America/New_York".to_string());
-        let client_session = client_session.unwrap_or_else(ClientSession::new);
+        let client_session =
+            client_session.unwrap_or_else(|| ClientSession::with_profile(&profile));
 
         let client = Self {
             transport,
             api_version: custom_api_version.unwrap_or(DEFAULT_API_VERSION),
             timezone,
-            build_numbers,
+            profile,
             client_session,
             fingerprint: Mutex::new(fingerprint),
         };
@@ -131,12 +132,13 @@ impl SessionlessClient {
         &self,
         req_properties: Option<RequestProperties>,
     ) -> BoxedResult<HeaderMap> {
-        let super_props = build_super_props(&self.build_numbers, &self.client_session, false);
+        let super_props = build_super_props(&self.profile, &self.client_session, false);
         let fingerprint = self.fingerprint().await;
         Ok(RestHeaders {
             fingerprint: fingerprint.as_deref(),
             extra: extra_headers(req_properties)?,
             super_properties: Some(&super_props),
+            user_agent: Some(&self.profile.user_agent),
             locale: Some(LOCALE),
             timezone: Some(&self.timezone),
             ..Default::default()

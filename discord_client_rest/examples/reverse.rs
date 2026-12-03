@@ -15,7 +15,7 @@ async fn main() {
         .unwrap();
 
     info!("API Version: {}", client.api_version);
-    info!("Build Number: {:?}", client.build_numbers);
+    info!("Build Number: {:?}", client.profile);
 
     info!("Cookies :");
     for (name, value) in client.cookie_jar().get_all() {

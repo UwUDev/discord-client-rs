@@ -31,19 +31,43 @@ discord_client_rest = "0.1.0"
 let token = ...
 
 let custom_api_version = None;
-let custom_build_numbers = None;
+let custom_profile = None;
 let client_session = None;
 let proxy = None;
 
 let client = RestClient::connect(
     token,
     custom_api_version,
-    custom_build_numbers,
+    custom_profile,
     client_session,
     proxy,
 )
 .await
 .unwrap();
+```
+
+### Using another Phoenix build
+
+```rust
+// all.json or build_info.json from phoenix-extractor
+let profile = ClientProfile::from_file("all.json")?;
+
+// or by hand
+let profile = ClientProfile {
+    client_build_number: 678271,
+    ..Default::default()
+};
+
+// share one session between the two clients
+let session = ClientSession::with_profile(&profile);
+let rest = RestClient::connect(
+    token.clone(), None, Some(profile.clone()), Some(session.clone()), None,
+).await?;
+let gateway = GatewayClient::builder(token)
+    .profile(profile)
+    .client_session(session)
+    .connect()
+    .await?;
 ```
 
 ### getting API version and build number
@@ -52,7 +76,7 @@ let client = RestClient::connect(
 println!("API Version: {}", client.api_version);
 
 // Useful for the gateway client
-println!("Build Number: {}", client.build_numbers.client_build_number);
+println!("Build Number: {}", client.profile.client_build_number);
 ```
 
 ### Examples

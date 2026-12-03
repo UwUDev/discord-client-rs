@@ -1,6 +1,5 @@
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue, InvalidHeaderValue};
 
-pub const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) discord/0.0.120 Chrome/148.0.7778.97 Electron/42.7.1 Safari/537.36";
 pub const ORIGIN: &str = "https://discord.com";
 // Phoenix never changes it
 pub const REFERER: &str = "https://discord.com/channels/@me";
@@ -21,6 +20,7 @@ fn set(
 pub struct RestHeaders<'a> {
     pub authorization: Option<&'a str>,
     pub fingerprint: Option<&'a str>,
+    pub user_agent: Option<&'a str>,
     pub extra: HeaderMap,
     pub super_properties: Option<&'a str>,
     pub locale: Option<&'a str>,
@@ -33,7 +33,7 @@ impl RestHeaders<'_> {
         let mut h = HeaderMap::new();
         set(&mut h, "authorization", self.authorization)?;
         set(&mut h, "x-fingerprint", self.fingerprint)?;
-        set(&mut h, "user-agent", Some(USER_AGENT))?;
+        set(&mut h, "user-agent", self.user_agent)?;
         set(&mut h, "x-super-properties", self.super_properties)?;
         set(&mut h, "accept-language", Some(ACCEPT_LANGUAGE))?;
         set(&mut h, "x-discord-locale", self.locale)?;
@@ -49,9 +49,9 @@ impl RestHeaders<'_> {
 }
 
 // tungstenite reorders headers, this gives Origin then user-agent
-pub fn gateway_headers() -> HeaderMap {
+pub fn gateway_headers(user_agent: &str) -> Result<HeaderMap, InvalidHeaderValue> {
     let mut headers = HeaderMap::new();
-    headers.insert("user-agent", HeaderValue::from_static(USER_AGENT));
+    headers.insert("user-agent", HeaderValue::from_str(user_agent)?);
     headers.insert("origin", HeaderValue::from_static(ORIGIN));
-    headers
+    Ok(headers)
 }

@@ -42,6 +42,7 @@ async fn rest_order() {
         extra,
         authorization: Some("token"),
         fingerprint: Some("fp"),
+        user_agent: Some("custom UA"),
         super_properties: Some("sp"),
         locale: Some("en-US"),
         timezone: Some("Europe/Paris"),
@@ -91,7 +92,9 @@ async fn gateway_order() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}/", listener.local_addr().unwrap());
     let task = tokio::spawn(async move {
-        let _ = WsClient::new().connect(&url, gateway_headers()).await;
+        let _ = WsClient::new()
+            .connect(&url, gateway_headers("custom UA").unwrap())
+            .await;
     });
     let head = read_head(&listener).await;
     task.abort();

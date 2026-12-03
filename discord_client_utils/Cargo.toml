@@ -7,5 +7,4 @@ description.workspace = true
 
 [dependencies]
 discord_client_structs = { path = "../discord_client_structs" }
-discord_client_network = { path = "../discord_client_network" }
 serde_json = { workspace = true, features = ["preserve_order"] }

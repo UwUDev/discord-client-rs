@@ -131,7 +131,7 @@ async fn check_token(token: String, out: Arc<Output>) {
     let mut gateway = match GatewayClient::builder(token.clone())
         .automatic_reconnect(false)
         .capabilities(CAPABILITIES)
-        .client_build_number(rest.build_numbers.client_build_number)
+        .client_build_number(rest.profile.client_build_number)
         .subscribe_guilds(GuildSelection::None)
         .follow_new_guilds(false)
         .connect()

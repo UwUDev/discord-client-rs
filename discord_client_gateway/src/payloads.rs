@@ -1,5 +1,5 @@
 use crate::client_state::ClientState;
-use discord_client_structs::structs::client::{BuildNumbers, ClientSession};
+use discord_client_structs::structs::client::{ClientProfile, ClientSession};
 use discord_client_structs::structs::user::activity::Activity;
 use discord_client_structs::structs::user::status::StatusType;
 use discord_client_utils::identify_properties;
@@ -429,8 +429,7 @@ pub(crate) const NO_VOICE: &str = r#"{"op":4,"d":{"guild_id":null,"channel_id":n
 
 pub(crate) fn create_identify(
     token: &str,
-    capabilities: u32,
-    build: &BuildNumbers,
+    profile: &ClientProfile,
     session: &ClientSession,
     presence: Value,
     client_state: &ClientState,
@@ -438,8 +437,8 @@ pub(crate) fn create_identify(
 ) -> String {
     let d = json!({
         "token": token,
-        "capabilities": capabilities,
-        "properties": identify_properties(build, session),
+        "capabilities": profile.capabilities,
+        "properties": identify_properties(profile, session),
         "presence": presence,
         "compress": false,
         "client_state": client_state.to_json(),
@@ -479,14 +478,45 @@ pub(crate) fn create_heartbeat(last_sequence: &AtomicU32, active: bool) -> Strin
 mod tests {
     use super::*;
     use discord_client_structs::structs::user::status::StatusType::Unknown;
-    use discord_client_utils::build_numbers;
+
+    #[test]
+    fn identify_uses_the_profile() {
+        let profile = ClientProfile {
+            user_agent: "custom UA".to_string(),
+            client_version: "9.9.9".to_string(),
+            electron_version: "8.8.8".to_string(),
+            release_channel: "canary".to_string(),
+            design_id: 7,
+            client_build_number: 1,
+            native_build_number: 2,
+            capabilities: 3,
+            launch_signature_mask: 0,
+        };
+        let identify = create_identify(
+            "token",
+            &profile,
+            &ClientSession::with_profile(&profile),
+            create_presence(0, &[], Unknown, false),
+            &ClientState::default(),
+            true,
+        );
+        let json: Value = serde_json::from_str(&identify).unwrap();
+        let p = &json["d"]["properties"];
+        assert_eq!(json["d"]["capabilities"], 3);
+        assert_eq!(p["browser_user_agent"], "custom UA");
+        assert_eq!(p["client_version"], "9.9.9");
+        assert_eq!(p["browser_version"], "8.8.8");
+        assert_eq!(p["release_channel"], "canary");
+        assert_eq!(p["design_id"], 7);
+        assert_eq!(p["client_build_number"], 1);
+        assert_eq!(p["native_build_number"], 2);
+    }
 
     #[test]
     fn identify_matches_phoenix() {
         let identify = create_identify(
             "token",
-            1767421,
-            &build_numbers(),
+            &ClientProfile::default(),
             &ClientSession::new(),
             create_presence(0, &[], Unknown, false),
             &ClientState::default(),

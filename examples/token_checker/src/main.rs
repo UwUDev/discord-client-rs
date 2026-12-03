@@ -1,6 +1,7 @@
 use discord_client_gateway::events::Event;
 use discord_client_gateway::gateway::GatewayClient;
 use discord_client_gateway::subscriptions::GuildSelection;
+use discord_client_structs::structs::client::ClientProfile;
 use std::error::Error;
 use std::sync::Arc;
 use std::time::Duration;
@@ -177,7 +178,7 @@ fn main() -> BoxedResult<()> {
 }
 
 async fn run() -> BoxedResult<()> {
-    let build_number = discord_client_utils::build_numbers().client_build_number;
+    let build_number = ClientProfile::default().client_build_number;
     println!("Using client build number {build_number}");
 
     let raw = tokio::fs::read_to_string(INPUT_FILE)

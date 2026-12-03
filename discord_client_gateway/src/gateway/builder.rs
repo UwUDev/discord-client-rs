@@ -2,7 +2,7 @@ use super::GatewayClient;
 use crate::BoxedResult;
 use crate::client_state::ClientState;
 use crate::subscriptions::{GuildSelection, SubscriptionEvents, Subscriptions};
-use discord_client_structs::structs::client::ClientSession;
+use discord_client_structs::structs::client::{ClientProfile, ClientSession};
 use discord_client_structs::structs::user::activity::Activity;
 use discord_client_structs::structs::user::status::StatusType::{self, Unknown};
 use std::sync::Arc;
@@ -38,7 +38,8 @@ impl Default for Previous {
 pub struct GatewayClientBuilder {
     pub token: String,
     pub automatic_reconnect: bool,
-    pub capabilities: u32,
+    pub profile: ClientProfile,
+    pub capabilities: Option<u32>,
     pub client_build_number: Option<u32>,
     pub native_build_number: Option<u32>,
     pub client_session: Option<ClientSession>,
@@ -58,8 +59,13 @@ impl GatewayClientBuilder {
         self
     }
 
+    pub fn profile(mut self, profile: ClientProfile) -> Self {
+        self.profile = profile;
+        self
+    }
+
     pub fn capabilities(mut self, capabilities: u32) -> Self {
-        self.capabilities = capabilities;
+        self.capabilities = Some(capabilities);
         self
     }
 
