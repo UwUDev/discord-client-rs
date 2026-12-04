@@ -27,6 +27,10 @@ pub struct SessionlessClient {
 }
 
 impl SessionlessClient {
+    pub fn client_session(&self) -> &ClientSession {
+        &self.client_session
+    }
+
     pub async fn connect(
         custom_api_version: Option<u8>,
         custom_profile: Option<ClientProfile>,

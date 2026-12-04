@@ -64,6 +64,10 @@ pub struct GatewayClient {
 }
 
 impl GatewayClient {
+    pub fn client_session(&self) -> &ClientSession {
+        &self.client_session
+    }
+
     pub fn builder(token: impl Into<String>) -> GatewayClientBuilder {
         GatewayClientBuilder {
             token: token.into(),

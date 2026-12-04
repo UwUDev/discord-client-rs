@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use std::error::Error;
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 // constants of one Phoenix build, same names as build_info.json of phoenix-extractor
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,6 +68,22 @@ fn generate_launch_signature(mask: u128) -> uuid::Uuid {
     uuid::Uuid::from_u128(uuid::Uuid::new_v4().as_u128() & !mask)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppState {
+    Focused,
+    Unfocused,
+}
+
+impl AppState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AppState::Focused => "focused",
+            AppState::Unfocused => "unfocused",
+        }
+    }
+}
+
+// clones share the same app state
 #[derive(Debug, Clone)]
 pub struct ClientSession {
     pub client_launch_id: uuid::Uuid,
@@ -73,6 +91,7 @@ pub struct ClientSession {
     pub launch_signature: uuid::Uuid,
     pub heartbeat_started_at: chrono::DateTime<chrono::Utc>,
     pub heartbeat_expiry: chrono::DateTime<chrono::Utc>,
+    unfocused: Arc<AtomicBool>,
 }
 
 impl ClientSession {
@@ -88,7 +107,21 @@ impl ClientSession {
             launch_signature: generate_launch_signature(profile.launch_signature_mask),
             heartbeat_started_at: now,
             heartbeat_expiry: now + chrono::Duration::minutes(30),
+            unfocused: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    pub fn app_state(&self) -> AppState {
+        if self.unfocused.load(Ordering::Relaxed) {
+            AppState::Unfocused
+        } else {
+            AppState::Focused
+        }
+    }
+
+    pub fn set_app_state(&self, state: AppState) {
+        self.unfocused
+            .store(state == AppState::Unfocused, Ordering::Relaxed);
     }
 
     pub fn refresh_heartbeat(&mut self) {
@@ -128,5 +161,14 @@ mod tests {
 
         let session = ClientSession::with_profile(&profile);
         assert_eq!(session.launch_signature.as_u128() & 0xff, 0);
+    }
+
+    #[test]
+    fn app_state_is_shared_by_clones() {
+        let session = ClientSession::new();
+        let clone = session.clone();
+        assert_eq!(clone.app_state(), AppState::Focused);
+        session.set_app_state(AppState::Unfocused);
+        assert_eq!(clone.app_state(), AppState::Unfocused);
     }
 }

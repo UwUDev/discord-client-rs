@@ -70,6 +70,14 @@ let gateway = GatewayClient::builder(token)
     .await?;
 ```
 
+### Window focus
+
+`client_app_state` is `focused` by default. The session is shared, so this changes REST and gateway at once:
+
+```rust
+rest.client_session().set_app_state(AppState::Unfocused);
+```
+
 ### getting API version and build number
 
 ```rust

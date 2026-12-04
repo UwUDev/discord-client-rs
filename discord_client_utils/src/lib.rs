@@ -76,7 +76,10 @@ pub fn super_properties(
             json!(session.client_heartbeat_session_id.to_string()),
         );
     }
-    p.insert("client_app_state".into(), json!("focused"));
+    p.insert(
+        "client_app_state".into(),
+        json!(session.app_state().as_str()),
+    );
     Value::Object(p)
 }
 
@@ -87,4 +90,30 @@ pub fn identify_properties(profile: &ClientProfile, session: &ClientSession) -> 
     p.insert("is_fast_connect".into(), json!(false));
     p.insert("gateway_connect_reasons".into(), json!("AppSkeleton"));
     Value::Object(p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use discord_client_structs::structs::client::AppState;
+
+    #[test]
+    fn app_state_changes_super_properties() {
+        let profile = ClientProfile::default();
+        let session = ClientSession::with_profile(&profile);
+        let rest_copy = session.clone();
+        assert_eq!(
+            super_properties(&profile, &rest_copy, true)["client_app_state"],
+            "focused"
+        );
+        session.set_app_state(AppState::Unfocused);
+        assert_eq!(
+            super_properties(&profile, &rest_copy, false)["client_app_state"],
+            "unfocused"
+        );
+        assert_eq!(
+            identify_properties(&profile, &rest_copy)["client_app_state"],
+            "unfocused"
+        );
+    }
 }

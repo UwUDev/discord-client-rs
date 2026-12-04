@@ -64,6 +64,11 @@ pub struct RestClient {
 }
 
 impl RestClient {
+    // shared with clones: set_app_state here changes REST and gateway together
+    pub fn client_session(&self) -> &ClientSession {
+        &self.client_session
+    }
+
     pub fn locale(&self) -> &str {
         LOCALE
     }
