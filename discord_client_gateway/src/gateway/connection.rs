@@ -114,9 +114,9 @@ impl GatewayClient {
             &client_session,
             create_presence(
                 previous.idling_millis,
-                &previous.activities,
+                &presence_activities(&previous.account, &previous.activities),
                 match previous.status {
-                    Unknown => previous.account_status.unwrap_or(Unknown),
+                    Unknown => previous.account.status.unwrap_or(Unknown),
                     status => status,
                 },
                 previous.afk,
@@ -173,7 +173,7 @@ impl GatewayClient {
             client_session,
             client_state: previous.client_state,
             active: previous.active,
-            account_status: previous.account_status,
+            account: previous.account,
             invalid_sessions: 0,
             identify_at: None,
             reconnect_at: None,
@@ -330,7 +330,7 @@ impl GatewayClient {
                 client_state: self.client_state.clone(),
                 active: Arc::clone(&self.active),
                 status: self.status,
-                account_status: self.account_status,
+                account: self.account.clone(),
                 activities: self.activities.clone(),
                 idling_millis: self.idling_millis,
                 afk: self.afk,
@@ -352,7 +352,7 @@ impl GatewayClient {
             &self.client_session,
             create_presence(
                 self.idling_millis,
-                &self.activities,
+                &self.presence_activities(),
                 self.current_status(),
                 self.afk,
             ),

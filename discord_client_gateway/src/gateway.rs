@@ -8,7 +8,7 @@ use crate::client_state::ClientState;
 use crate::events::structs::gateway::GatewayPayload;
 use crate::events::{Event, parse_gateway_payload};
 use crate::payloads::*;
-use crate::settings::account_status;
+use crate::settings::AccountPresence;
 use crate::subscriptions::Subscriptions;
 use crate::zstd_stream::ZstdStream;
 use crate::{BoxedError, BoxedResult};
@@ -53,7 +53,7 @@ pub struct GatewayClient {
     client_session: ClientSession,
     client_state: ClientState,
     active: Arc<AtomicBool>,
-    account_status: Option<StatusType>,
+    account: AccountPresence,
     invalid_sessions: u32,
     identify_at: Option<Instant>,
     reconnect_at: Option<Instant>,
@@ -183,24 +183,28 @@ impl GatewayClient {
 
         if payload.t.as_deref() == Some("READY") {
             self.client_state.update(&payload.d);
-            self.account_status = payload.d["user_settings_proto"]
+            self.account = payload.d["user_settings_proto"]
                 .as_str()
-                .and_then(account_status)
-                .or(Some(StatusType::Online));
+                .and_then(AccountPresence::from_proto)
+                .unwrap_or_default();
+            self.account.status.get_or_insert(StatusType::Online);
         }
 
         if payload.t.as_deref() == Some("USER_SETTINGS_PROTO_UPDATE")
             && payload.d["settings"]["type"] == 1
-            && let Some(status) = payload.d["settings"]["proto"]
+            && let Some(account) = payload.d["settings"]["proto"]
                 .as_str()
-                .and_then(account_status)
+                .and_then(AccountPresence::from_proto)
         {
-            self.account_status = Some(status);
+            self.account = AccountPresence {
+                status: account.status.or(self.account.status),
+                custom_status: account.custom_status,
+            };
         }
 
         let new_guilds = self.subscriptions.update(payload.t.as_deref(), &payload.d);
 
-        let event = crate::events::parse_gateway_payload(payload)?;
+        let event = parse_gateway_payload(payload)?;
 
         #[cfg(feature = "debug_events")]
         if let Event::ParseError(ref e) = event {
@@ -288,7 +292,20 @@ impl GatewayClient {
         ))
         .await?;
         self.send_heartbeat().await?;
-        self.send_text(NO_VOICE.to_string()).await
+        self.send_text(NO_VOICE.to_string()).await?;
+        // Phoenix only sends it when the account is not "plain" online
+        let activities = self.presence_activities();
+        let status = self.current_status();
+        if status == StatusType::Online && activities.is_empty() {
+            return Ok(());
+        }
+        self.send_text(create_op_3(
+            self.idling_millis,
+            activities,
+            status,
+            self.afk,
+        ))
+        .await
     }
 
     async fn after_resumed(&mut self) -> BoxedResult<()> {
@@ -296,7 +313,7 @@ impl GatewayClient {
         self.send_text(self.last_voice_state.clone()).await?;
         self.send_text(create_op_3(
             self.idling_millis,
-            self.activities.clone(),
+            self.presence_activities(),
             self.current_status(),
             self.afk,
         ))
@@ -306,9 +323,13 @@ impl GatewayClient {
     // the status you chose, or the one saved in the account
     fn current_status(&self) -> StatusType {
         match self.status {
-            Unknown => self.account_status.unwrap_or(Unknown),
+            Unknown => self.account.status.unwrap_or(Unknown),
             status => status,
         }
+    }
+
+    fn presence_activities(&self) -> Vec<PresenceActivity<'_>> {
+        presence_activities(&self.account, &self.activities)
     }
 }
 

@@ -263,7 +263,7 @@ impl GatewayClient {
     pub async fn update_presence(&mut self) -> BoxedResult<()> {
         let payload = create_op_3(
             self.idling_millis,
-            self.activities.clone(),
+            self.presence_activities(),
             self.status,
             self.afk,
         );

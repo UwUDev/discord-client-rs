@@ -1,8 +1,10 @@
 use crate::client_state::ClientState;
+use crate::settings::{AccountPresence, CustomStatus};
 use discord_client_structs::structs::client::{ClientProfile, ClientSession};
 use discord_client_structs::structs::user::activity::Activity;
 use discord_client_structs::structs::user::status::StatusType;
 use discord_client_utils::identify_properties;
+use serde::Serialize;
 use serde_json::{Value, json};
 use std::str::FromStr;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -163,7 +165,7 @@ pub(crate) fn create_op_31(guild_ids: Vec<u64>) -> String {
 
 pub(crate) fn create_op_3(
     since: u64,
-    activities: Vec<Activity>,
+    activities: Vec<PresenceActivity<'_>>,
     status: StatusType,
     afk: bool,
 ) -> String {
@@ -448,9 +450,29 @@ pub(crate) fn create_identify(
     json!({ "op": 2, "d": d }).to_string()
 }
 
+#[derive(Clone, Debug, Serialize)]
+#[serde(untagged)]
+pub(crate) enum PresenceActivity<'a> {
+    Custom(&'a CustomStatus),
+    Activity(&'a Activity),
+}
+
+// account custom status first, like Phoenix
+pub(crate) fn presence_activities<'a>(
+    account: &'a AccountPresence,
+    activities: &'a [Activity],
+) -> Vec<PresenceActivity<'a>> {
+    account
+        .custom_status
+        .iter()
+        .map(PresenceActivity::Custom)
+        .chain(activities.iter().map(PresenceActivity::Activity))
+        .collect()
+}
+
 pub(crate) fn create_presence(
     since: u64,
-    activities: &[Activity],
+    activities: &[PresenceActivity<'_>],
     status: StatusType,
     afk: bool,
 ) -> Value {

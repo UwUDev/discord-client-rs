@@ -1,6 +1,7 @@
 use super::GatewayClient;
 use crate::BoxedResult;
 use crate::client_state::ClientState;
+use crate::settings::AccountPresence;
 use crate::subscriptions::{GuildSelection, SubscriptionEvents, Subscriptions};
 use discord_client_structs::structs::client::{ClientProfile, ClientSession};
 use discord_client_structs::structs::user::activity::Activity;
@@ -14,7 +15,7 @@ pub struct Previous {
     pub client_state: ClientState,
     pub active: Arc<AtomicBool>,
     pub status: StatusType,
-    pub account_status: Option<StatusType>,
+    pub account: AccountPresence,
     pub activities: Vec<Activity>,
     pub idling_millis: u64,
     pub afk: bool,
@@ -26,7 +27,7 @@ impl Default for Previous {
             client_state: ClientState::default(),
             active: Arc::new(AtomicBool::new(true)),
             status: Unknown,
-            account_status: None,
+            account: AccountPresence::default(),
             activities: Vec::new(),
             idling_millis: 0,
             afk: false,
