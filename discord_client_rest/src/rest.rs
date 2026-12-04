@@ -43,11 +43,9 @@ use discord_client_network::headers::RestHeaders;
 use discord_client_network::reqwest::header::HeaderMap;
 use discord_client_network::reqwest::{Client, Method};
 use discord_client_structs::parser::parse_id_from_token;
-use discord_client_structs::structs::application::ApplicationCommandIndex;
 use discord_client_structs::structs::client::{ClientProfile, ClientSession};
 use discord_client_utils::LOCALE;
 use iana_time_zone::get_timezone;
-use log::error;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::collections::HashMap;
@@ -59,7 +57,6 @@ pub struct RestClient {
     pub user_id: u64,
     transport: Transport,
     pub api_version: u8,
-    pub application_command_index: Option<ApplicationCommandIndex>,
     timezone: String,
     pub profile: ClientProfile,
     client_session: ClientSession,
@@ -119,41 +116,12 @@ impl RestClient {
             )));
         }
         let _ = resp.text().await?; // ignore the response
-        // get application command index
-        let request = transport
-            .client
-            .get(format!(
-                "{}v{}/users/@me/application-command-index",
-                API_BASE, api_version
-            ))
-            .headers(user_headers);
-        let resp = transport.cookie_jar.send(request).await?;
-
-        let code = resp.status().as_u16();
-        if code == 401 {
-            return Err(Box::from("Invalid token"));
-        }
-        if code != 200 {
-            return Err(Box::from(format!(
-                "Failed to fetch application command index, response code: {}",
-                code
-            )));
-        }
-
-        let application_command_index = match resp.json::<ApplicationCommandIndex>().await {
-            Ok(index) => Some(index),
-            Err(e) => {
-                error!("Failed to parse application command index: {}", e);
-                None
-            }
-        };
 
         Ok(Self {
             authorization: token,
             user_id,
             transport,
             api_version,
-            application_command_index,
             timezone,
             profile,
             client_session,

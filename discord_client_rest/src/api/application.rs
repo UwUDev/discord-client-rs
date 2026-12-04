@@ -1,5 +1,6 @@
 use crate::BoxedResult;
 use crate::rest::RestClient;
+use discord_client_structs::structs::application::ApplicationCommandIndex;
 use discord_client_structs::structs::application::detectable::{
     DetectableApplication, DetectableExclusions,
 };
@@ -12,6 +13,12 @@ pub struct ApplicationRest<'a> {
 impl<'a> ApplicationRest<'a> {
     async fn home_get(&self, path: &str) -> BoxedResult<Value> {
         self.client.get::<Value>(path, None, None).await
+    }
+
+    pub async fn get_application_command_index(&self) -> BoxedResult<ApplicationCommandIndex> {
+        self.client
+            .get("users/@me/application-command-index", None, None)
+            .await
     }
 
     pub async fn get_applications(&self) -> BoxedResult<Value> {
