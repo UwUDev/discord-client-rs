@@ -11,7 +11,6 @@ use tokio::sync::{Mutex, Semaphore};
 type BoxedError = Box<dyn Error + Send + Sync>;
 type BoxedResult<T> = Result<T, BoxedError>;
 
-const CAPABILITIES: u32 = 53_607_934;
 const MAX_CONCURRENT: usize = 8;
 const INPUT_FILE: &str = "tokens.txt";
 const OUTPUT_FILE: &str = "guilds.json";
@@ -44,7 +43,6 @@ async fn fetch_guilds(token: String, build_number: u32) -> AccountEntry {
 
     let mut client = match GatewayClient::builder(token.clone())
         .automatic_reconnect(false)
-        .capabilities(CAPABILITIES)
         .client_build_number(build_number)
         .subscribe_guilds(GuildSelection::None)
         .follow_new_guilds(false)

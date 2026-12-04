@@ -15,7 +15,6 @@ use tokio::sync::{Mutex, Semaphore};
 type BoxedError = Box<dyn Error + Send + Sync>;
 type BoxedResult<T> = Result<T, BoxedError>;
 
-const CAPABILITIES: u32 = 53_607_934;
 const MAX_CONCURRENT: usize = 4;
 const INPUT_FILE: &str = "tokens.txt";
 const READY_TIMEOUT: Duration = Duration::from_secs(15);
@@ -130,7 +129,6 @@ async fn check_token(token: String, out: Arc<Output>) {
 
     let mut gateway = match GatewayClient::builder(token.clone())
         .automatic_reconnect(false)
-        .capabilities(CAPABILITIES)
         .client_build_number(rest.profile.client_build_number)
         .subscribe_guilds(GuildSelection::None)
         .follow_new_guilds(false)
