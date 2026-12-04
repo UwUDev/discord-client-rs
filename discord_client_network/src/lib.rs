@@ -1,4 +1,5 @@
 pub mod cookies;
+pub mod fingerprint;
 pub mod headers;
 pub mod http;
 pub mod tls;

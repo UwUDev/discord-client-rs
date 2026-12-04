@@ -1,7 +1,8 @@
-use discord_client_network::{CertificateDer, http, tungstenite, ws::WsClient};
+use discord_client_network::{CertificateDer, fingerprint, http, tungstenite, ws::WsClient};
 use futures_util::{SinkExt, StreamExt};
 use rustls::ServerConfig;
 use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -107,6 +108,45 @@ impl Hello {
         }
     }
 
+    fn ja4(&self) -> String {
+        let hex = |ids: &[u16]| {
+            ids.iter()
+                .map(|id| format!("{id:04x}"))
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        let hash = |text: String| format!("{:x}", Sha256::digest(text))[..12].to_string();
+        let alpn = match self.extensions.get(&16) {
+            Some(e) => {
+                let first = &e[3..3 + e[2] as usize];
+                format!("{}{}", first[0] as char, first[first.len() - 1] as char)
+            }
+            None => "00".to_string(),
+        };
+        let mut ciphers = self.ciphers.clone();
+        ciphers.sort();
+        // sni and alpn are counted but not hashed
+        let extensions: Vec<u16> = self
+            .extensions
+            .keys()
+            .copied()
+            .filter(|id| *id != 0 && *id != 16)
+            .collect();
+        let signatures = u16s(&self.extensions[&13][2..]);
+        format!(
+            "t13{}{:02}{:02}{alpn}_{}_{}",
+            if self.extensions.contains_key(&0) {
+                "d"
+            } else {
+                "i"
+            },
+            self.ciphers.len(),
+            self.extensions.len(),
+            hash(hex(&ciphers)),
+            hash(format!("{}_{}", hex(&extensions), hex(&signatures))),
+        )
+    }
+
     fn check(&self, additional: &[u16], missing: &[u16]) {
         let mut expected = [EXTENSIONS, additional].concat();
         expected.retain(|id| !missing.contains(id));
@@ -139,6 +179,7 @@ async fn http_hello_and_h2_frames() {
     let (hello, mut tls) = server.accept().await;
     hello.check(&[16], &[]);
     assert_eq!(hello.extensions[&16], b"\x00\x0c\x02h2\x08http/1.1");
+    assert_eq!(hello.ja4(), fingerprint::JA4_REST);
 
     let mut preface = [0; 24];
     tls.read_exact(&mut preface).await.unwrap();
@@ -150,9 +191,22 @@ async fn http_hello_and_h2_frames() {
     assert_eq!(head, [4, 0, 0, 0, 0, 0]);
     assert_eq!(payload, settings);
 
+    let settings = settings
+        .as_chunks::<6>()
+        .0
+        .iter()
+        .map(|s| {
+            let id = u16::from_be_bytes([s[0], s[1]]);
+            let value = u32::from_be_bytes([s[2], s[3], s[4], s[5]]);
+            format!("{id}:{value}")
+        })
+        .collect::<Vec<_>>()
+        .join(";");
+
     let (head, payload) = read_frame(&mut tls).await;
     assert_eq!(head, [8, 0, 0, 0, 0, 0]);
     assert_eq!(payload, 5177345u32.to_be_bytes());
+    let window = u32::from_be_bytes(payload.try_into().unwrap());
 
     // The SETTINGS ack may come first.
     let (mut head, mut payload) = read_frame(&mut tls).await;
@@ -164,6 +218,9 @@ async fn http_hello_and_h2_frames() {
     assert_eq!(payload[..3], [0x82, 0x87, 0x41]);
     let authority_end = 4 + (payload[3] & 0x7f) as usize;
     assert_eq!(payload[authority_end], 0x84);
+    // no PRIORITY frame, pseudo headers checked just above
+    let akamai = format!("{settings}|{window}|0|m,s,a,p");
+    assert_eq!(akamai, fingerprint::HTTP2_AKAMAI);
 
     request.abort();
 }
@@ -201,6 +258,7 @@ async fn ws_hello_resumption_and_frames() {
             assert_eq!(hello.order.last(), Some(&41));
         } else {
             hello.check(&[], &[]);
+            assert_eq!(hello.ja4(), fingerprint::JA4_GATEWAY);
         }
 
         let mut request = Vec::new();

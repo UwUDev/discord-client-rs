@@ -2,6 +2,9 @@ use discord_client_structs::structs::client::{ClientProfile, ClientSession};
 use serde_json::{Map, Value, json};
 use std::{env, fs};
 
+mod profile;
+pub use profile::*;
+
 pub const LOCALE: &str = "en-US";
 
 fn os_version() -> String {

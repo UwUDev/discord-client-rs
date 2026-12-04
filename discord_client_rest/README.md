@@ -52,6 +52,9 @@ let client = RestClient::connect(
 // all.json or build_info.json from phoenix-extractor
 let profile = ClientProfile::from_file("all.json")?;
 
+// or the newest linux build, refused if its TLS or HTTP/2 fingerprint differs from the lib
+let profile = discord_client_utils::fetch_latest_linux_profile(None).await?;
+
 // or by hand
 let profile = ClientProfile {
     client_build_number: 678271,
