@@ -1,5 +1,5 @@
 use discord_client_rest::rest::RestClient;
-use discord_client_structs::structs::client::BuildNumbers;
+use discord_client_structs::structs::client::ClientProfile;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::error::Error;
@@ -47,17 +47,11 @@ fn pick_leaver(accounts: &[AccountEntry], members: &[usize]) -> usize {
 async fn get_client<'a>(
     cache: &'a mut HashMap<String, RestClient>,
     token: &str,
-    build_numbers: &BuildNumbers,
+    profile: &ClientProfile,
 ) -> BoxedResult<&'a RestClient> {
     if !cache.contains_key(token) {
-        let client = RestClient::connect(
-            token.to_string(),
-            None,
-            Some(build_numbers.clone()),
-            None,
-            None,
-        )
-        .await?;
+        let client =
+            RestClient::connect(token.to_string(), None, Some(profile.clone()), None, None).await?;
         cache.insert(token.to_string(), client);
     }
     Ok(cache.get(token).unwrap())
@@ -65,7 +59,7 @@ async fn get_client<'a>(
 
 #[tokio::main]
 async fn main() -> BoxedResult<()> {
-    let build_numbers = discord_client_utils::find_build_numbers().await?;
+    let profile = ClientProfile::default();
 
     let raw = tokio::fs::read_to_string(INPUT_FILE)
         .await
@@ -111,15 +105,14 @@ async fn main() -> BoxedResult<()> {
                 .and_then(|g| g.name.clone())
                 .unwrap_or_else(|| guild_id.to_string());
 
-            let client =
-                match get_client(&mut clients, &accounts[acc_idx].token, &build_numbers).await {
-                    Ok(client) => client,
-                    Err(e) => {
-                        eprintln!("[error] {label}: failed to authenticate ({e})");
-                        membership.get_mut(&guild_id).unwrap().remove(pos);
-                        continue;
-                    }
-                };
+            let client = match get_client(&mut clients, &accounts[acc_idx].token, &profile).await {
+                Ok(client) => client,
+                Err(e) => {
+                    eprintln!("[error] {label}: failed to authenticate ({e})");
+                    membership.get_mut(&guild_id).unwrap().remove(pos);
+                    continue;
+                }
+            };
 
             match client.guild(Some(guild_id)).leave().await {
                 Ok(()) => {

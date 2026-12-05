@@ -1,5 +1,5 @@
 use crate::BoxedResult;
-use crate::rest::{RequestProperties, RestClient};
+use crate::rest::RestClient;
 use discord_client_structs::structs::science::ScienceEvent;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -17,10 +17,7 @@ impl<'a> ScienceRest<'a> {
         let mut query = HashMap::new();
         query.insert("with_analytics_token".to_string(), "true".to_string());
 
-        let me: Value = self
-            .client
-            .get("users/@me", Some(query), Some(RequestProperties::home()))
-            .await?;
+        let me: Value = self.client.get("users/@me", Some(query), None).await?;
 
         let token = me
             .get("analytics_token")
@@ -44,10 +41,7 @@ impl<'a> ScienceRest<'a> {
         let token = self.analytics_token().await?;
         let body = json!({ "token": token, "events": events });
 
-        let _: Value = self
-            .client
-            .post("science", Some(body), Some(RequestProperties::home()))
-            .await?;
+        let _: Value = self.client.post("science", Some(body), None).await?;
 
         Ok(())
     }

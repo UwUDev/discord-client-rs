@@ -1,5 +1,5 @@
 use crate::BoxedResult;
-use crate::rest::{RequestProperties, RestClient};
+use crate::rest::RestClient;
 use serde_json::Value;
 
 pub struct QuestsRest<'a> {
@@ -8,9 +8,7 @@ pub struct QuestsRest<'a> {
 
 impl<'a> QuestsRest<'a> {
     async fn home_get(&self, path: &str) -> BoxedResult<Value> {
-        self.client
-            .get::<Value>(path, None, Some(RequestProperties::home()))
-            .await
+        self.client.get::<Value>(path, None, None).await
     }
 
     pub async fn get_quests(&self) -> BoxedResult<Value> {

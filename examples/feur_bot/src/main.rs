@@ -15,30 +15,9 @@ async fn main() {
         .await
         .unwrap();
 
-    let mut gateway_client = GatewayClient::connect(token, true, 1767421, None)
-        .await
-        .unwrap();
+    let mut gateway_client = GatewayClient::builder(token).connect().await.unwrap();
 
     let user_id = rest_client.user_id;
-
-    for _ in 0..2 {
-        let event = gateway_client.next_event().await.unwrap();
-
-        if let Event::Ready(ready) = event {
-            let mut ids: Vec<u64> = Vec::new();
-            let guilds = ready.guilds;
-            for guild in guilds {
-                let guild_id = guild.id;
-                ids.push(guild_id);
-            }
-
-            let count = ids.len();
-
-            gateway_client.bulk_guild_subscribe(ids).await.unwrap();
-
-            println!("Subscribed to {} guilds", count);
-        }
-    }
 
     loop {
         let event = gateway_client.next_event().await.unwrap();
@@ -47,29 +26,27 @@ async fn main() {
                 continue;
             }
 
-            if let Some(content) = message_create.message.content {
-                if content.to_lowercase().ends_with("quoi") {
-                    let message_reference = MessageReferenceBuilder::default()
-                        .message_id(message_create.message.id)
-                        .channel_id(message_create.message.channel_id)
-                        .guild_id(message_create.message.guild_id)
-                        .build()
-                        .unwrap();
+            if let Some(content) = message_create.message.content
+                && content.to_lowercase().ends_with("quoi")
+            {
+                let message_reference = MessageReferenceBuilder::default()
+                    .message_id(message_create.message.id)
+                    .channel_id(message_create.message.channel_id)
+                    .guild_id(message_create.message.guild_id)
+                    .build()
+                    .unwrap();
 
-                    let message = MessageBuilder::default()
-                        .content("Feur !")
-                        .message_reference(message_reference)
-                        .build()
-                        .unwrap();
+                let message = MessageBuilder::default()
+                    .content("Feur !")
+                    .message_reference(message_reference)
+                    .build()
+                    .unwrap();
 
-                    let guild_id = message_create.message.guild_id;
-
-                    rest_client
-                        .message(message_create.message.channel_id)
-                        .send(guild_id, message)
-                        .await
-                        .unwrap();
-                }
+                rest_client
+                    .message(message_create.message.channel_id)
+                    .send(message)
+                    .await
+                    .unwrap();
             }
         }
     }

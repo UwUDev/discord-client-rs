@@ -1,6 +1,6 @@
 [package]
 name = "discord_client_macros"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 authors = ["UwUDev"]
 description = "Macros for discord-client-rs crates"
@@ -11,9 +11,7 @@ license = "MIT"
 proc-macro = true
 
 [dependencies]
-syn = { version = "2.0", features = ["full", "extra-traits"] }
+syn = { version = "3.0", features = ["full", "extra-traits"] }
 quote = "1.0"
-darling = "0.20"
 proc-macro2 = "1.0.95"
-chrono = "0.4.41"
-convert_case = "0.8.0"
+convert_case = "0.12.0"

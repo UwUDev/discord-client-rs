@@ -1,5 +1,4 @@
 use discord_client_rest::rest::RestClient;
-use discord_client_rest::structs::referer::{HomePageReferer, Referer};
 
 #[tokio::main]
 async fn main() {
@@ -17,7 +16,7 @@ async fn main() {
 
     let channel = client
         .dm()
-        .open_or_create_dm_channel(user_id, Referer::HomePage(HomePageReferer), None)
+        .open_or_create_dm_channel(user_id, None)
         .await
         .unwrap();
 

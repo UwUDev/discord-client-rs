@@ -1,6 +1,6 @@
 [package]
 name = "discord_client_rest"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 authors = ["UwUDev"]
 description = "Undetected discord client rest API reimplementation"
@@ -43,17 +43,19 @@ path = "examples/invite_checker.rs"
 [dependencies]
 discord_client_structs = { path = "../discord_client_structs" }
 discord_client_utils = { path = "../discord_client_utils" }
-wreq = { workspace = true, features = ["gzip", "deflate", "zstd", "brotli", "json", "cookies", "socks"] }
-wreq-util = { workspace = true }
+discord_client_network = { path = "../discord_client_network" }
 tokio = { workspace = true, features = ["rt", "macros", "rt-multi-thread", "signal", "time"] }
-regex = "1.11.1"
 iana-time-zone = "0.1.63"
-current_locale = "0.1.1"
 serde_json = {workspace = true, features = ["preserve_order"]}
-base64 = "0.22.1"
+base64 = "0.23.1"
 serde = { workspace = true, features = ["derive"] }
 log = "0.4.27"
-pretty_env_logger = "0.5.0"
 derive_builder = "0.20.2"
 chrono.workspace = true
-rand = "0.9.4"
+aws-lc-rs = "1"
+futures-util = { version = "0.3.31", default-features = false, features = ["sink"] }
+
+[dev-dependencies]
+regex = "1.11.1"
+pretty_env_logger = "0.6.0"
+rand = "0.10.3"

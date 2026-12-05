@@ -1,7 +1,8 @@
 use discord_client_gateway::events::Event;
 use discord_client_gateway::gateway::GatewayClient;
+use discord_client_gateway::subscriptions::GuildSelection;
 use discord_client_rest::age_gate::AgeGatedError;
-use discord_client_rest::rest::{RequestProperties, RestClient};
+use discord_client_rest::rest::RestClient;
 use discord_client_structs::structs::client::ClientSession;
 use serde_json::Value;
 use std::error::Error;
@@ -14,7 +15,6 @@ use tokio::sync::{Mutex, Semaphore};
 type BoxedError = Box<dyn Error + Send + Sync>;
 type BoxedResult<T> = Result<T, BoxedError>;
 
-const CAPABILITIES: u32 = 53_607_934;
 const MAX_CONCURRENT: usize = 4;
 const INPUT_FILE: &str = "tokens.txt";
 const READY_TIMEOUT: Duration = Duration::from_secs(15);
@@ -73,7 +73,7 @@ async fn probe(rest: &RestClient) -> BoxedResult<Verdict> {
         .get(
             &format!("channels/{PROBE_CHANNEL_ID}/messages"),
             Some(query),
-            Some(RequestProperties::home()),
+            None,
         )
         .await;
 
@@ -127,13 +127,13 @@ async fn check_token(token: String, out: Arc<Output>) {
         }
     };
 
-    let mut gateway = match GatewayClient::connect(
-        token.clone(),
-        false,
-        CAPABILITIES,
-        Some(rest.build_numbers.client_build_number),
-    )
-    .await
+    let mut gateway = match GatewayClient::builder(token.clone())
+        .automatic_reconnect(false)
+        .client_build_number(rest.profile.client_build_number)
+        .subscribe_guilds(GuildSelection::None)
+        .follow_new_guilds(false)
+        .connect()
+        .await
     {
         Ok(gateway) => gateway,
         Err(e) => {

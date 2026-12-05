@@ -55,7 +55,6 @@ async fn main() {
                     message.id,
                     "pregnant:1483054477031506011".parse().unwrap(),
                     false,
-                    message.guild_id,
                 )
                 .await
             {
@@ -64,7 +63,6 @@ async fn main() {
                 }
                 Err(err) => {
                     let mut file = OpenOptions::new()
-                        .write(true)
                         .append(true)
                         .create(true)
                         .open("fails.txt")

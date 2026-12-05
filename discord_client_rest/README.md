@@ -2,12 +2,13 @@
 
 A high-level Rust implementation of the Discord REST API, designed to provide a robust and efficient client-side interface to Discord's HTTP API.
 
-This crate offers a seamless integration for Discord bot developers, featuring:
+This crate is for user accounts, bot accounts are not supported. It features:
 
 - **Automatic ratelimit handling** for all REST requests
-- **TLS impersonation** and **HTTP/2 (H2) mimicing** of Chrome to avoid detection
-- Automated token login and session management
-- Cloudflare clearance challenge solving
+- **TLS impersonation** and **HTTP/2 (H2) mimicing** of Discord Phoenix to avoid detection
+- QR code login
+- HTTP or SOCKS5 proxies
+- ~~Cloudflare clearance challenge solving~~ not required anymore
 - Efficient handling of Discord's REST responses
 - Captcha detection and handling
 - Automatic headers generation for Discord's REST requests
@@ -22,7 +23,7 @@ Add this crate to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-discord_client_rest = "0.1.0"
+discord_client_rest = { git = "https://github.com/UwUDev/discord-client-rs" }
 ```
 
 ### Creating a client
@@ -31,14 +32,14 @@ discord_client_rest = "0.1.0"
 let token = ...
 
 let custom_api_version = None;
-let custom_build_numbers = None;
+let custom_profile = None;
 let client_session = None;
 let proxy = None;
 
 let client = RestClient::connect(
     token,
     custom_api_version,
-    custom_build_numbers,
+    custom_profile,
     client_session,
     proxy,
 )
@@ -46,13 +47,77 @@ let client = RestClient::connect(
 .unwrap();
 ```
 
-Bot tokens use the same REST APIs through `connect_bot`. The token may be passed with or without
-the `Bot ` authorization prefix:
+### Using another Phoenix build
 
 ```rust
-let client = RestClient::connect_bot(token, None, None, None, None)
-    .await
-    .unwrap();
+// all.json or build_info.json from phoenix-extractor
+let profile = ClientProfile::from_file("all.json")?;
+
+// or the newest linux build, refused if its TLS or HTTP/2 fingerprint differs from the lib
+let profile = discord_client_utils::fetch_latest_linux_profile(None).await?;
+
+// or by hand
+let profile = ClientProfile {
+    client_build_number: 678271,
+    ..Default::default()
+};
+
+// share one session between the two clients
+let session = ClientSession::with_profile(&profile);
+let rest = RestClient::connect(
+    token.clone(), None, Some(profile.clone()), Some(session.clone()), None,
+).await?;
+let gateway = GatewayClient::builder(token)
+    .profile(profile)
+    .client_session(session)
+    .connect()
+    .await?;
+```
+
+### QR code login
+
+```rust
+let client = SessionlessClient::connect(None, None, None, None, None, true).await?;
+let mut auth = client.remote_auth().await?;
+let token = loop {
+    match auth.next_event().await? {
+        RemoteAuthEvent::Code(url) => println!("show as QR code: {url}"),
+        RemoteAuthEvent::Scanned(user) => println!("confirm on the phone, {}", user.username),
+        RemoteAuthEvent::Token(token) => break token,
+        RemoteAuthEvent::Cancelled => return Ok(()),
+    }
+};
+```
+
+### Proxy
+
+`http://`, `socks5://` and `socks5h://`, with `user:password@` if needed. Give it to both clients, the QR code login uses the one of its `SessionlessClient`:
+
+```rust
+let proxy = "socks5h://user:password@127.0.0.1:1080";
+let rest = RestClient::connect(token.clone(), None, None, None, Some(proxy.to_string())).await?;
+let gateway = GatewayClient::builder(token).proxy(proxy).connect().await?;
+```
+
+### Captcha
+
+A request that needs a captcha fails with `CaptchaRequiredError`. Solve it, then send the same request again:
+
+```rust
+if let Some(captcha) = error.downcast_ref::<CaptchaRequiredError>() {
+    let key = solve(&captcha.captcha_sitekey, &captcha.captcha_rqdata);
+    let props = RequestPropertiesBuilder::default()
+        .solved_captcha(captcha.solved(key))
+        .build()?;
+}
+```
+
+### Window focus
+
+`client_app_state` is `focused` by default. The session is shared, so this changes REST and gateway at once:
+
+```rust
+rest.client_session().set_app_state(AppState::Unfocused);
 ```
 
 ### getting API version and build number
@@ -61,7 +126,7 @@ let client = RestClient::connect_bot(token, None, None, None, None)
 println!("API Version: {}", client.api_version);
 
 // Useful for the gateway client
-println!("Build Number: {}", client.build_numbers.client_build_number);
+println!("Build Number: {}", client.profile.client_build_number);
 ```
 
 ### Examples
@@ -69,64 +134,37 @@ println!("Build Number: {}", client.build_numbers.client_build_number);
 - **[Channel](examples/channel.rs)**
 - **[DM](examples/dm.rs)**
 - **[Group](examples/group.rs)**
+- **[Guild](examples/guild.rs)**
 - **[Message](examples/message.rs)**
+- **[Sessionless](examples/sessionless.rs)**
+- **[Invite checker](examples/invite_checker.rs)**
 
 
 ### Making custom requests
 
 ```rust
-let path = "/channels/1234567890/messages";
-
-// alwasy make sur to add a referer
-let referer: Referer = match guild_id {
-    Some(guild_id) => GuildChannelReferer {
-        guild_id,
-        channel_id: self.channel_id,
-    }
-    .into(),
-    None => DmChannelReferer {
-        channel_id: self.channel_id,
-    }
-    .into(),
-};
-
 let props = RequestPropertiesBuilder::default()
-    .referer::<Referer>(referer.into())
-    // .context(....)
+    // .context(...)
     // .solved_captcha(...)
     .build()?;
 
-// Any struct that implements Serialize can be used as the body
-let body = MessageBuilder::default()
-    .content("Hello, world!")
-    .build()?;
+// any struct that implements Serialize can be the body
+let body = MessageBuilder::default().content("Hello, world!").build()?;
 
-// This will automatically handle ratelimits and return the response
-// The return type is an Option<T> where T is Deserialize
-let resp: ? = self.client
-            .post::<Message, Message>(&path, Some(message), Some(props))
-            .await?;
+// handles rate limits, the response type must implement Deserialize and Default
+let message: Message = client
+    .post("channels/1234567890/messages", Some(body), Some(props))
+    .await?;
 ```
 
-You call also use `put`, `patch`, `delete`, `get` methods to make requests.
-
-The `get` method is used to make requests that cannot send a body but instead can receive query parameters.
+`put`, `patch` and `delete` work the same way. `get` takes query parameters instead of a body:
 
 ```rust
-let path = format!("channels/{}/messages/search", self.channel_id);
+let query = HashMap::from([("limit".to_string(), "10".to_string())]);
 
-let referer = DmChannelReferer {
-    channel_id: self.channel_id,
-};
-
-let props = RequestPropertiesBuilder::default()
-    .referer::<Referer>(referer.into())
-    .build()?;
-
-// Format is HashMap<String, String> for the query
-self.client
-    .get::<MessageSearchResult>(&path, Some(query.to_map()), Some(props))
-    .await
+let messages: Vec<Message> = client
+    .get("channels/1234567890/messages", Some(query), None)
+    .await?;
 ```
 
 ## Supported interactions
@@ -893,7 +931,7 @@ self.client
   - [ ] Get Application Entitlement
   - [ ] Consume Application Entitlement
   - [ ] Delete Application Entitlement
-  - [ ] Get Gift Code
+  - [x] Get Gift Code
   - [ ] Redeem Gift Code
   - [ ] List User Gift Codes
   - [ ] Create User Gift Code

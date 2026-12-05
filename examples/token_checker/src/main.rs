@@ -1,5 +1,7 @@
 use discord_client_gateway::events::Event;
 use discord_client_gateway::gateway::GatewayClient;
+use discord_client_gateway::subscriptions::GuildSelection;
+use discord_client_structs::structs::client::ClientProfile;
 use std::error::Error;
 use std::sync::Arc;
 use std::time::Duration;
@@ -11,7 +13,6 @@ use tokio::time::Instant;
 type BoxedError = Box<dyn Error + Send + Sync>;
 type BoxedResult<T> = Result<T, BoxedError>;
 
-const CAPABILITIES: u32 = 53_607_934;
 const MAX_CONCURRENT: usize = 8;
 const INPUT_FILE: &str = "tokens.txt";
 const READY_TIMEOUT: Duration = Duration::from_secs(15);
@@ -132,7 +133,14 @@ async fn wait_for_outcome(client: &mut GatewayClient) -> Outcome {
 async fn check_token(token: String, build_number: u32, files: Arc<OutputFiles>) {
     let label = mask(&token);
 
-    match GatewayClient::connect(token.clone(), false, CAPABILITIES, Some(build_number)).await {
+    match GatewayClient::builder(token.clone())
+        .automatic_reconnect(false)
+        .client_build_number(build_number)
+        .subscribe_guilds(GuildSelection::None)
+        .follow_new_guilds(false)
+        .connect()
+        .await
+    {
         Err(e) => {
             eprintln!("[dead] {label}: {e}");
             files.append(Bucket::Dead, &token).await;
@@ -168,9 +176,7 @@ fn main() -> BoxedResult<()> {
 }
 
 async fn run() -> BoxedResult<()> {
-    let build_number = discord_client_utils::find_build_numbers()
-        .await?
-        .client_build_number;
+    let build_number = ClientProfile::default().client_build_number;
     println!("Using client build number {build_number}");
 
     let raw = tokio::fs::read_to_string(INPUT_FILE)

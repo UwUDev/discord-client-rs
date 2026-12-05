@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use discord_client_rest::sessionless::SessionlessClient;
 use discord_client_structs::deserializer::*;
 use discord_client_structs::serializer::*;
-use discord_client_structs::structs::client::BuildNumbers;
+use discord_client_structs::structs::client::ClientProfile;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::error::Error;
@@ -176,9 +176,10 @@ fn upsert(entries: &mut Vec<SavedInvite>, candidate: SavedInvite) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn check_invite(
     proxy: Option<String>,
-    build_numbers: BuildNumbers,
+    profile: ClientProfile,
     code: String,
     entries: Arc<Mutex<Vec<SavedInvite>>>,
     checked_codes: Arc<Mutex<std::collections::HashSet<String>>>,
@@ -197,8 +198,7 @@ async fn check_invite(
 
     let connect_start = std::time::Instant::now();
     let client =
-        match SessionlessClient::connect(None, Some(build_numbers), None, None, proxy, false).await
-        {
+        match SessionlessClient::connect(None, Some(profile), None, None, proxy, false).await {
             Ok(client) => client,
             Err(e) => {
                 invalid.fetch_add(1, Ordering::Relaxed);
@@ -312,9 +312,7 @@ async fn main() -> BoxedResult<()> {
         proxies.into_iter().map(Some).collect()
     };
 
-    let build_numbers = discord_client_utils::find_build_numbers()
-        .await
-        .map_err(|e| format!("failed to fetch build numbers: {e}"))?;
+    let profile = ClientProfile::default();
 
     let next_proxy = Arc::new(AtomicUsize::new(0));
 
@@ -348,7 +346,7 @@ async fn main() -> BoxedResult<()> {
     for code in codes {
         let idx = next_proxy.fetch_add(1, Ordering::Relaxed) % proxy_pool.len();
         let proxy = proxy_pool[idx].clone();
-        let build_numbers = build_numbers.clone();
+        let profile = profile.clone();
         let entries = Arc::clone(&entries);
         let checked_codes = Arc::clone(&checked_codes);
         let semaphore = Arc::clone(&semaphore);
@@ -364,7 +362,7 @@ async fn main() -> BoxedResult<()> {
             let queued_for = wait_start.elapsed();
             check_invite(
                 proxy,
-                build_numbers,
+                profile,
                 code,
                 entries,
                 checked_codes,
@@ -382,7 +380,7 @@ async fn main() -> BoxedResult<()> {
     let mut interrupted = false;
     let mut remaining = handles.into_iter();
 
-    while let Some(handle) = remaining.next() {
+    for handle in remaining.by_ref() {
         let abort_handle = handle.abort_handle();
         tokio::select! {
             _ = &mut ctrl_c => {
@@ -392,11 +390,10 @@ async fn main() -> BoxedResult<()> {
                 break;
             }
             res = handle => {
-                if let Err(e) = res {
-                    if !e.is_cancelled() {
+                if let Err(e) = res
+                    && !e.is_cancelled() {
                         eprintln!("a check task panicked: {e}");
                     }
-                }
             }
         }
     }

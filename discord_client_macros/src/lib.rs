@@ -4,27 +4,23 @@ use quote::{format_ident, quote};
 use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse_macro_input};
 
 fn is_u64_type(ty: &Type) -> bool {
-    if let Type::Path(type_path) = ty {
-        if let Some(segment) = type_path.path.segments.last() {
-            return segment.ident == "u64" && segment.arguments.is_empty();
-        }
+    if let Type::Path(type_path) = ty
+        && let Some(segment) = type_path.path.segments.last()
+    {
+        return segment.ident == "u64" && segment.arguments.is_empty();
     }
     false
 }
 
 fn inner_generic<'a>(ty: &'a Type, wrapper: &str) -> Option<&'a Type> {
-    if let Type::Path(type_path) = ty {
-        if let Some(segment) = type_path.path.segments.last() {
-            if segment.ident == wrapper {
-                if let PathArguments::AngleBracketed(ref args) = segment.arguments {
-                    if args.args.len() == 1 {
-                        if let GenericArgument::Type(inner_type) = &args.args[0] {
-                            return Some(inner_type);
-                        }
-                    }
-                }
-            }
-        }
+    if let Type::Path(type_path) = ty
+        && let Some(segment) = type_path.path.segments.last()
+        && segment.ident == wrapper
+        && let PathArguments::AngleBracketed(ref args) = segment.arguments
+        && args.args.len() == 1
+        && let GenericArgument::Type(inner_type) = &args.args[0]
+    {
+        return Some(inner_type);
     }
     None
 }
@@ -60,11 +56,11 @@ pub fn derive_enum_from_primitive(input: TokenStream) -> TokenStream {
         let var_name = &variant.ident;
 
         if var_name == "Unknown" {
-            if let syn::Fields::Unnamed(fields) = &variant.fields {
-                if fields.unnamed.len() == 1 {
-                    has_unknown = true;
-                    continue;
-                }
+            if let syn::Fields::Unnamed(fields) = &variant.fields
+                && fields.unnamed.len() == 1
+            {
+                has_unknown = true;
+                continue;
             }
             panic!("The Unknown variant must be of type Unknown(...)");
         }
@@ -269,55 +265,55 @@ fn generate_flags_impl(input: DeriveInput) -> TokenStream {
     let struct_name = &input.ident;
     let mut output = quote! {};
 
-    if let Data::Struct(data) = &input.data {
-        if let Fields::Named(fields) = &data.fields {
-            for field in &fields.named {
-                let field_name = field.ident.as_ref().unwrap();
-                let field_type = &field.ty;
+    if let Data::Struct(data) = &input.data
+        && let Fields::Named(fields) = &data.fields
+    {
+        for field in &fields.named {
+            let field_name = field.ident.as_ref().unwrap();
+            let field_type = &field.ty;
 
-                let flag_enum_attr = field
-                    .attrs
-                    .iter()
-                    .find(|attr| attr.path().is_ident("flag_enum"));
+            let flag_enum_attr = field
+                .attrs
+                .iter()
+                .find(|attr| attr.path().is_ident("flag_enum"));
 
-                if let Some(attr) = flag_enum_attr {
-                    let is_option = is_option_u64_type(field_type);
-                    let is_u64 = is_u64_type(field_type);
+            if let Some(attr) = flag_enum_attr {
+                let is_option = is_option_u64_type(field_type);
+                let is_u64 = is_u64_type(field_type);
 
-                    if !is_option && !is_u64 {
-                        return syn::Error::new_spanned(
-                            field_type,
-                            "Field with #[flag_enum] must be of type u64 or Option<u64>",
-                        )
-                        .to_compile_error()
-                        .into();
-                    }
-
-                    let flags_content = attr
-                        .parse_args::<syn::LitStr>()
-                        .expect("flag_enum attribute must contain a string with flag definitions")
-                        .value();
-
-                    let enum_name = format_ident!(
-                        "{}{}",
-                        struct_name.to_string(),
-                        field_name.to_string().to_case(Case::Pascal)
-                    );
-
-                    let flag_enum = generate_simple_flag_enum(&enum_name, &flags_content);
-                    let conversion_methods = generate_flag_conversion_methods(
-                        struct_name,
-                        field_name,
-                        &enum_name,
-                        is_option,
-                    );
-
-                    output = quote! {
-                        #output
-                        #flag_enum
-                        #conversion_methods
-                    };
+                if !is_option && !is_u64 {
+                    return syn::Error::new_spanned(
+                        field_type,
+                        "Field with #[flag_enum] must be of type u64 or Option<u64>",
+                    )
+                    .to_compile_error()
+                    .into();
                 }
+
+                let flags_content = attr
+                    .parse_args::<syn::LitStr>()
+                    .expect("flag_enum attribute must contain a string with flag definitions")
+                    .value();
+
+                let enum_name = format_ident!(
+                    "{}{}",
+                    struct_name.to_string(),
+                    field_name.to_string().to_case(Case::Pascal)
+                );
+
+                let flag_enum = generate_simple_flag_enum(&enum_name, &flags_content);
+                let conversion_methods = generate_flag_conversion_methods(
+                    struct_name,
+                    field_name,
+                    &enum_name,
+                    is_option,
+                );
+
+                output = quote! {
+                    #output
+                    #flag_enum
+                    #conversion_methods
+                };
             }
         }
     }

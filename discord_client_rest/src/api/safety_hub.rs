@@ -1,5 +1,5 @@
 use crate::BoxedResult;
-use crate::rest::{RequestProperties, RestClient};
+use crate::rest::RestClient;
 use serde_json::Value;
 
 pub struct SafetyHubRest<'a> {
@@ -8,8 +8,6 @@ pub struct SafetyHubRest<'a> {
 
 impl<'a> SafetyHubRest<'a> {
     pub async fn get(&self) -> BoxedResult<Value> {
-        self.client
-            .get::<Value>("safety-hub/@me", None, Some(RequestProperties::home()))
-            .await
+        self.client.get::<Value>("safety-hub/@me", None, None).await
     }
 }

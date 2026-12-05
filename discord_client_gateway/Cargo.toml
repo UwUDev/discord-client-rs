@@ -1,6 +1,6 @@
 [package]
 name = "discord_client_gateway"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 authors = ["UwUDev"]
 description = "Undetected discord client gateway reimplementation"
@@ -45,12 +45,12 @@ discord_client_structs = { path = "../discord_client_structs" }
 discord_client_macros = { path = "../discord_client_macros" }
 discord_client_utils = { path = "../discord_client_utils" }
 futures-util = { version = "0.3.31", default-features = false }
-wreq = { workspace = true, features = ["ws"] }
-wreq-util = { workspace = true }
-serde_json = {workspace = true}
+discord_client_network = { path = "../discord_client_network" }
+serde_json = {workspace = true, features = ["preserve_order"]}
 serde_path_to_error = {workspace = true}
 tokio = { workspace = true, features = ["rt", "macros", "rt-multi-thread"] }
-zlib_stream = "0.1.0"
+zstd = { version = "0.14", default-features = false }
 serde = {workspace = true}
 chrono = {workspace = true}
+base64 = "0.23.1"
 uuid = { version = "1.18.1", features = ["v4"] }

@@ -12,7 +12,8 @@ async fn main() {
 
     let token = std::fs::read_to_string("token.txt").unwrap();
 
-    let mut client = GatewayClient::connect(token.clone(), true, 1767421, None)
+    let mut client = GatewayClient::builder(token.clone())
+        .connect()
         .await
         .unwrap();
 
@@ -26,8 +27,6 @@ async fn main() {
                 let guild_id = guild.id;
                 ids.push(guild_id);
             }
-
-            client.bulk_guild_subscribe(ids.clone()).await.unwrap();
         }
 
         if let Event::Ready(ready) = event.clone() {
@@ -76,10 +75,10 @@ async fn main() {
         }
         let event = event.unwrap();
         if let Event::TypingStart(typing_start_event) = event.clone() {
-            if let Some(member) = typing_start_event.member {
-                if let Some(user) = member.user {
-                    verify_if_user_is_clan_member(user, &mut found)
-                }
+            if let Some(member) = typing_start_event.member
+                && let Some(user) = member.user
+            {
+                verify_if_user_is_clan_member(user, &mut found)
             }
         } else if let Event::GuildMemberUpdate(guild_member) = event.clone() {
             verify_if_user_is_clan_member(guild_member.user, &mut found)

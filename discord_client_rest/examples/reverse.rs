@@ -15,15 +15,10 @@ async fn main() {
         .unwrap();
 
     info!("API Version: {}", client.api_version);
-    info!("Build Number: {:?}", client.build_numbers);
+    info!("Build Number: {:?}", client.profile);
 
     info!("Cookies :");
-    match client.cookie_jar() {
-        Some(jar) => {
-            for cookie in jar.get_all() {
-                info!("  {}: {}", cookie.name(), cookie.value());
-            }
-        }
-        None => warn!("No cookies found"),
+    for (name, value) in client.cookie_jar().get_all() {
+        info!("  {}: {}", name, value);
     }
 }

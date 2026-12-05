@@ -1,5 +1,5 @@
 use crate::BoxedResult;
-use crate::rest::{RequestProperties, RestClient};
+use crate::rest::RestClient;
 use serde_json::Value;
 
 pub struct NotificationCenterRest<'a> {
@@ -12,11 +12,7 @@ impl<'a> NotificationCenterRest<'a> {
         query.insert("limit".to_string(), limit.to_string());
 
         self.client
-            .get(
-                "users/@me/notification-center/items",
-                Some(query),
-                Some(RequestProperties::home()),
-            )
+            .get("users/@me/notification-center/items", Some(query), None)
             .await
     }
 
@@ -25,7 +21,7 @@ impl<'a> NotificationCenterRest<'a> {
             .post::<Value, ()>(
                 &format!("users/@me/notification-center/items/{}/ack", item_id),
                 None::<()>,
-                Some(RequestProperties::home()),
+                None,
             )
             .await
     }
@@ -35,7 +31,7 @@ impl<'a> NotificationCenterRest<'a> {
             .delete::<(), ()>(
                 &format!("users/@me/notification-center/items/{}", item_id),
                 None::<()>,
-                Some(RequestProperties::home()),
+                None,
             )
             .await
     }

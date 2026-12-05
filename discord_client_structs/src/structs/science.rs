@@ -4,6 +4,7 @@ use serde_json::Value;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", content = "properties", rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant)]
 pub enum ScienceEvent {
     LaunchGame(LaunchGame),
     RunningGameHeartbeat(RunningGameHeartbeat),

@@ -1,4 +1,3 @@
-use discord_client_gateway::events::Event;
 use discord_client_gateway::gateway::GatewayClient;
 use discord_client_structs::structs::user::activity::{
     ActivityAssetBuilder, ActivityBuilder, ActivityTimestampBuilder,
@@ -10,9 +9,7 @@ use std::io::Write;
 async fn main() {
     let token = std::fs::read_to_string("token.txt").unwrap();
 
-    let mut client = GatewayClient::connect(token, true, 1767421, None)
-        .await
-        .unwrap();
+    let mut client = GatewayClient::builder(token).connect().await.unwrap();
 
     let assets = ActivityAssetBuilder::default()
         .large_image("1353757548716753056")
@@ -44,17 +41,6 @@ async fn main() {
     for _ in 0..2 {
         let event = client.next_event().await.unwrap();
         println!("{}", event);
-
-        if let Event::Ready(ready) = event {
-            let mut ids: Vec<u64> = Vec::new();
-            let guilds = ready.guilds;
-            for guild in guilds {
-                let guild_id = guild.id;
-                ids.push(guild_id);
-            }
-
-            client.bulk_guild_subscribe(ids).await.unwrap();
-        }
     }
 
     let mut count = 100;

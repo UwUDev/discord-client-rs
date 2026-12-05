@@ -27,7 +27,7 @@ where
     }
 }
 
-pub fn serialize_vec_u64_as_string<S>(vec: &Vec<u64>, serializer: S) -> Result<S::Ok, S::Error>
+pub fn serialize_vec_u64_as_string<S>(vec: &[u64], serializer: S) -> Result<S::Ok, S::Error>
 where
     S: Serializer,
 {

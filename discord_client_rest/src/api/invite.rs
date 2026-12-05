@@ -20,11 +20,7 @@ impl<'a> InviteRest<'a> {
         params.insert("with_permissions".to_string(), "true".to_string());
         params.insert("with_games".to_string(), "true".to_string());
 
-        let props = RequestProperties::home();
-
-        self.client
-            .get::<Invite>(&path, Some(params), Some(props))
-            .await
+        self.client.get::<Invite>(&path, Some(params), None).await
     }
 
     pub async fn join_invite(
@@ -36,7 +32,7 @@ impl<'a> InviteRest<'a> {
         let path = format!("invites/{}", invite.code);
 
         let context: Context = invite.into();
-        let mut props = RequestProperties::home().with_context(context);
+        let mut props = RequestProperties::default().with_context(context);
 
         if let Some(captcha) = solved_captcha {
             props = props.with_solved_captcha(captcha);

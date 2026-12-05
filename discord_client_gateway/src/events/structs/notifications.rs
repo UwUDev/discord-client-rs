@@ -16,9 +16,10 @@ pub struct GenericPushNotificationSentEvent {
     pub route: String,
     pub notification_type: String,
     pub notif_type_id: String,
-    #[serde(rename = "deserialize_string_to_u64")]
+    #[serde(deserialize_with = "deserialize_string_to_u64")]
     pub notif_instance_id: u64,
-    pub message_type_: u8,
+    #[serde(deserialize_with = "deserialize_string_to_u64")]
+    pub message_type_: u64,
     #[serde(deserialize_with = "deserialize_string_to_u64")]
     pub message_id: u64,
     pub icon: Option<String>,

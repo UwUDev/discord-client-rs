@@ -1,6 +1,6 @@
 use crate::BoxedResult;
 use crate::mfa::MfaType;
-use crate::rest::{RequestProperties, RestClient};
+use crate::rest::RestClient;
 use serde_json::{Value, json};
 
 pub struct AuthRest<'a> {
@@ -22,10 +22,8 @@ impl<'a> AuthRest<'a> {
             "ticket": ticket,
         });
 
-        let props = RequestProperties::home();
-
         self.client
-            .post::<Value, Value>(&path, Some(payload), Some(props))
+            .post::<Value, Value>(&path, Some(payload), None)
             .await
     }
 }

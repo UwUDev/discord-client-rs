@@ -10,6 +10,9 @@ pub trait ContextHeader {
 pub struct NoContext;
 
 #[derive(Debug, Clone)]
+pub struct ChatInputContext;
+
+#[derive(Debug, Clone)]
 pub struct NewGroupDmContext;
 
 #[derive(Debug, Clone)]
@@ -22,6 +25,12 @@ pub struct InviteContext {
 impl ContextHeader for NoContext {
     fn get_header_value(&self) -> String {
         json!({}).to_string()
+    }
+}
+
+impl ContextHeader for ChatInputContext {
+    fn get_header_value(&self) -> String {
+        json!({"location":"chat_input"}).to_string()
     }
 }
 
@@ -46,6 +55,7 @@ impl ContextHeader for InviteContext {
 #[derive(Debug, Clone)]
 pub enum Context {
     NoContext,
+    ChatInputContext,
     NewGroupDmContext,
     InviteContext(InviteContext),
 }
@@ -54,6 +64,7 @@ impl ContextHeader for Context {
     fn get_header_value(&self) -> String {
         let ctx = match self {
             Context::NoContext => NoContext.get_header_value(),
+            Context::ChatInputContext => ChatInputContext.get_header_value(),
             Context::NewGroupDmContext => NewGroupDmContext.get_header_value(),
             Context::InviteContext(ctx) => ctx.get_header_value(),
         };

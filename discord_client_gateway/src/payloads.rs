@@ -1,7 +1,13 @@
+use crate::client_state::ClientState;
+use crate::settings::{AccountPresence, CustomStatus};
+use discord_client_structs::structs::client::{ClientProfile, ClientSession};
 use discord_client_structs::structs::user::activity::Activity;
 use discord_client_structs::structs::user::status::StatusType;
+use discord_client_utils::identify_properties;
+use serde::Serialize;
 use serde_json::{Value, json};
 use std::str::FromStr;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 pub(crate) fn create_op_14(
     guild_id: u64,
@@ -31,23 +37,6 @@ pub(crate) fn create_op_14(
                     .collect::<Vec<_>>(),
             ),
         );
-    }
-
-    payload.to_string()
-}
-
-pub(crate) fn create_op_37(guild_ids: Vec<u64>) -> String {
-    let mut payload = Value::from_str(r#"{"op":37,"d":{"subscriptions":{}}}"#).unwrap();
-    let guild_payload = Value::from_str(
-        r#"{"typing":true,"threads":true,"activities":true,"member_updates":true}"#,
-    )
-    .unwrap();
-
-    for guild_id in guild_ids {
-        payload["d"]["subscriptions"]
-            .as_object_mut()
-            .unwrap()
-            .insert(guild_id.to_string(), guild_payload.clone());
     }
 
     payload.to_string()
@@ -176,16 +165,16 @@ pub(crate) fn create_op_31(guild_ids: Vec<u64>) -> String {
 
 pub(crate) fn create_op_3(
     since: u64,
-    activities: Vec<Activity>,
+    activities: Vec<PresenceActivity<'_>>,
     status: StatusType,
     afk: bool,
 ) -> String {
     let payload = json!({
         "op": 3,
         "d": {
+            "status": status.as_str(),
             "since": since,
             "activities": activities,
-            "status": status.as_str(),
             "afk": afk
         }
     });
@@ -435,4 +424,140 @@ pub(crate) fn create_op_43(guild_id: u64, fields: Vec<String>) -> String {
         "d": { "guild_id": guild_id.to_string(), "fields": fields }
     })
     .to_string()
+}
+
+const QOS_VERSION: u32 = 31;
+pub(crate) const NO_VOICE: &str = r#"{"op":4,"d":{"guild_id":null,"channel_id":null,"self_mute":false,"self_deaf":false,"self_video":false,"flags":2}}"#;
+
+pub(crate) fn create_identify(
+    token: &str,
+    profile: &ClientProfile,
+    session: &ClientSession,
+    presence: Value,
+    client_state: &ClientState,
+    active: bool,
+) -> String {
+    let d = json!({
+        "token": token,
+        "capabilities": profile.capabilities,
+        "properties": identify_properties(profile, session),
+        "presence": presence,
+        "compress": false,
+        "client_state": client_state.to_json(),
+        // protobuf, says if the client is active
+        "qos_token": if active { "CgIIAQ==" } else { "CgA=" },
+    });
+    json!({ "op": 2, "d": d }).to_string()
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(untagged)]
+pub(crate) enum PresenceActivity<'a> {
+    Custom(&'a CustomStatus),
+    Activity(&'a Activity),
+}
+
+// account custom status first, like Phoenix
+pub(crate) fn presence_activities<'a>(
+    account: &'a AccountPresence,
+    activities: &'a [Activity],
+) -> Vec<PresenceActivity<'a>> {
+    account
+        .custom_status
+        .iter()
+        .map(PresenceActivity::Custom)
+        .chain(activities.iter().map(PresenceActivity::Activity))
+        .collect()
+}
+
+pub(crate) fn create_presence(
+    since: u64,
+    activities: &[PresenceActivity<'_>],
+    status: StatusType,
+    afk: bool,
+) -> Value {
+    json!({
+        "status": status.as_str(),
+        "since": since,
+        "activities": activities,
+        "afk": afk,
+    })
+}
+
+pub(crate) fn create_heartbeat(last_sequence: &AtomicU32, active: bool) -> String {
+    let seq = match last_sequence.load(Ordering::Relaxed) {
+        0 => None,
+        seq => Some(seq),
+    };
+    let reasons = match active {
+        true => vec!["foregrounded".to_string()],
+        false => Vec::new(),
+    };
+    create_op_40(seq, QOS_VERSION, active, reasons)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use discord_client_structs::structs::user::status::StatusType::Unknown;
+
+    #[test]
+    fn identify_uses_the_profile() {
+        let profile = ClientProfile {
+            user_agent: "custom UA".to_string(),
+            client_version: "9.9.9".to_string(),
+            electron_version: "8.8.8".to_string(),
+            release_channel: "canary".to_string(),
+            design_id: 7,
+            client_build_number: 1,
+            native_build_number: 2,
+            capabilities: 3,
+            launch_signature_mask: 0,
+        };
+        let identify = create_identify(
+            "token",
+            &profile,
+            &ClientSession::with_profile(&profile),
+            create_presence(0, &[], Unknown, false),
+            &ClientState::default(),
+            true,
+        );
+        let json: Value = serde_json::from_str(&identify).unwrap();
+        let p = &json["d"]["properties"];
+        assert_eq!(json["d"]["capabilities"], 3);
+        assert_eq!(p["browser_user_agent"], "custom UA");
+        assert_eq!(p["client_version"], "9.9.9");
+        assert_eq!(p["browser_version"], "8.8.8");
+        assert_eq!(p["release_channel"], "canary");
+        assert_eq!(p["design_id"], 7);
+        assert_eq!(p["client_build_number"], 1);
+        assert_eq!(p["native_build_number"], 2);
+    }
+
+    #[test]
+    fn identify_matches_phoenix() {
+        let identify = create_identify(
+            "token",
+            &ClientProfile::default(),
+            &ClientSession::new(),
+            create_presence(0, &[], Unknown, false),
+            &ClientState::default(),
+            true,
+        );
+        let json: Value = serde_json::from_str(&identify).unwrap();
+        let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+        assert_eq!(keys(&json), ["op", "d"]);
+        assert_eq!(
+            keys(&json["d"]).join(" "),
+            "token capabilities properties presence compress client_state qos_token"
+        );
+        assert_eq!(
+            keys(&json["d"]["properties"]).join(" "),
+            "os browser release_channel client_version os_version os_version_is_release os_arch \
+             app_arch system_locale has_client_mods design_id client_launch_id browser_user_agent \
+             browser_version window_manager distro runtime_environment display_server \
+             client_build_number native_build_number client_event_source launch_signature \
+             client_heartbeat_session_id client_app_state is_fast_connect gateway_connect_reasons"
+        );
+    }
 }

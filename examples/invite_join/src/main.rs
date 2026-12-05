@@ -1,5 +1,6 @@
 use discord_client_gateway::gateway::GatewayClient;
-use discord_client_rest::captcha::{CaptchaRequiredError, SolvedCaptcha};
+use discord_client_gateway::subscriptions::GuildSelection;
+use discord_client_rest::captcha::CaptchaRequiredError;
 use discord_client_rest::rest::RestClient;
 use discord_client_structs::structs::client::ClientSession;
 use std::sync::Arc;
@@ -24,14 +25,14 @@ async fn run() {
         .unwrap();
 
     let gateway_client = Arc::new(Mutex::new(
-        GatewayClient::connect(
-            token,
-            false,
-            1767421,
-            Some(rest_client.build_numbers.client_build_number),
-        )
-        .await
-        .unwrap(),
+        GatewayClient::builder(token)
+            .automatic_reconnect(false)
+            .client_build_number(rest_client.profile.client_build_number)
+            .subscribe_guilds(GuildSelection::None)
+            .follow_new_guilds(false)
+            .connect()
+            .await
+            .unwrap(),
     ));
 
     let user_id = rest_client.user_id;
@@ -83,14 +84,13 @@ async fn run() {
                 println!("- Sitekey: {}", captcha.captcha_sitekey);
                 println!("- URL: https://discord.com/channels/@me");
                 println!("- RQ Data: {}", captcha.captcha_rqdata);
-                let rqtoken = captcha.captcha_rqtoken.clone();
 
                 let mut key = String::new();
                 println!("Enter captcha key:");
                 std::io::stdin().read_line(&mut key).unwrap();
                 key = key.trim().to_string();
 
-                let solved_captcha = SolvedCaptcha::new(key, rqtoken);
+                let solved_captcha = captcha.solved(key);
 
                 match rest_client
                     .invite()

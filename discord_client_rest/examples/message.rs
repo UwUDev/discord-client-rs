@@ -25,7 +25,7 @@ async fn main() {
 
     let messages = client
         .message(channel_id)
-        .get_channel_messages(Some(guild_id), Default::default())
+        .get_channel_messages(Default::default())
         .await
         .unwrap();
 
@@ -44,11 +44,7 @@ async fn main() {
 
     println!("Got {} messages from you", search_result.messages.len());
 
-    let mut response_message = client
-        .message(channel_id)
-        .send(Some(guild_id), message)
-        .await
-        .unwrap();
+    let mut response_message = client.message(channel_id).send(message).await.unwrap();
     println!("Response content: {}", response_message.content.unwrap());
     let id = response_message.id;
 
@@ -58,18 +54,13 @@ async fn main() {
 
     response_message = client
         .message(channel_id)
-        .edit(id, Some(guild_id), response_message)
+        .edit(id, response_message)
         .await
         .unwrap();
 
     client
         .message(channel_id)
-        .add_reaction(
-            response_message.id,
-            String::from("🏳️‍⚧️"),
-            false,
-            Some(guild_id),
-        )
+        .add_reaction(response_message.id, String::from("🏳️‍⚧️"), false)
         .await
         .unwrap();
 
@@ -77,25 +68,19 @@ async fn main() {
 
     client
         .message(channel_id)
-        .remove_reaction(
-            response_message.id,
-            String::from("🏳️‍⚧️"),
-            None,
-            false,
-            Some(guild_id),
-        )
+        .remove_reaction(response_message.id, String::from("🏳️‍⚧️"), None, false)
         .await
         .unwrap();
 
     client
         .message(channel_id)
-        .pin(response_message.id, Some(guild_id))
+        .pin(response_message.id)
         .await
         .unwrap();
 
     let messages = client
         .message(channel_id)
-        .get_pinned_messages(Some(guild_id))
+        .get_pinned_messages()
         .await
         .unwrap();
 
@@ -103,7 +88,7 @@ async fn main() {
 
     client
         .message(channel_id)
-        .unpin(response_message.id, Some(guild_id))
+        .unpin(response_message.id)
         .await
         .unwrap();
 
@@ -111,7 +96,7 @@ async fn main() {
 
     client
         .message(channel_id)
-        .delete(response_message.id, Some(guild_id))
+        .delete(response_message.id)
         .await
         .unwrap();
 }

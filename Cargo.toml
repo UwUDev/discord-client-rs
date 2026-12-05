@@ -4,7 +4,9 @@ members = [
     "discord_client_gateway",
     "discord_client_macros",
     "discord_client_rest",
-    "discord_client_structs", "discord_client_utils",
+    "discord_client_structs",
+    "discord_client_utils",
+    "discord_client_network",
 
     # Examples
     "examples/feur_bot",
@@ -21,22 +23,14 @@ members = [
 resolver = "3"
 
 [workspace.dependencies]
-serde = { version = "1.0.219", features = ["derive"] }
-wreq = "0.16.1"
-wreq-util = { git = "https://github.com/0x676e67/wreq-util.git", rev = "5715529002738f46eea86a7271f918f9374d3582" }
-serde_json = "1.0.140"
-serde_path_to_error = "0.1.17"
-chrono = "0.4.41"
-tokio = "1.45.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+serde_path_to_error = "0.1.20"
+chrono = "0.4.45"
+tokio = "1.54.1"
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 authors = ["UwUDev"]
 description = "Undetected discord client backend reimplementation"
-
-# wreq-util's chrome 154 profile 
-[patch.crates-io]
-wreq = { git = "https://github.com/0x676e67/wreq", rev = "cd76bcdf1307153de289d34e072528bdf0510a3b" }
-btls = { git = "https://github.com/0x676e67/btls", rev = "129887582a538b8f4dcf371d15c953335312ca37" }
-btls-sys = { git = "https://github.com/0x676e67/btls", rev = "129887582a538b8f4dcf371d15c953335312ca37" }
