@@ -233,10 +233,10 @@ impl GatewayClient {
         user_ids: Option<Vec<u64>>,
         nonce: Option<&str>,
     ) -> BoxedResult<()> {
-        if let Some(user_ids) = &user_ids {
-            if user_ids.len() > 100 {
-                return Err("User IDs can't be more than 100".into());
-            }
+        if let Some(user_ids) = &user_ids
+            && user_ids.len() > 100
+        {
+            return Err("User IDs can't be more than 100".into());
         }
 
         let payload = create_op_8(guild_id, query, limit, presences, user_ids, nonce);

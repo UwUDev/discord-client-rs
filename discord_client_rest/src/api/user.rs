@@ -31,7 +31,7 @@ impl<'a> UserRest<'a> {
     pub async fn get_notes(&self) -> BoxedResult<Value> {
         let path = "users/@me/notes";
 
-        self.client.get::<Value>(&path, None, None).await
+        self.client.get::<Value>(path, None, None).await
     }
 
     pub async fn get_badges(&self) -> BoxedResult<UserBadges> {
@@ -58,7 +58,7 @@ impl<'a> UserRest<'a> {
         let mut query = HashMap::new();
         query.insert("limit".to_string(), limit.to_string());
 
-        self.client.get(&path, Some(query), None).await
+        self.client.get(path, Some(query), None).await
     }
 
     pub async fn delete_recent_mention(&self, message_id: u64) -> BoxedResult<()> {
@@ -70,66 +70,66 @@ impl<'a> UserRest<'a> {
     pub async fn get_connections(&self) -> BoxedResult<Vec<Connection>> {
         let path = "users/@me/connections";
 
-        self.client.get::<Vec<Connection>>(&path, None, None).await
+        self.client.get::<Vec<Connection>>(path, None, None).await
     }
 
     pub async fn get_user_affinities(&self) -> BoxedResult<Value> {
         let path = "users/@me/affinities/users";
 
-        self.client.get::<Value>(&path, None, None).await
+        self.client.get::<Value>(path, None, None).await
     }
 
     pub async fn get_guild_affinities(&self) -> BoxedResult<Value> {
         let path = "users/@me/affinities/guilds";
 
-        self.client.get::<Value>(&path, None, None).await
+        self.client.get::<Value>(path, None, None).await
     }
 
     pub async fn get_channel_affinities(&self) -> BoxedResult<Value> {
         let path = "users/@me/affinities/channels";
 
-        self.client.get::<Value>(&path, None, None).await
+        self.client.get::<Value>(path, None, None).await
     }
 
     pub async fn get_tutorial(&self) -> BoxedResult<Value> {
         let path = "tutorial";
 
-        self.client.get::<Value>(&path, None, None).await
+        self.client.get::<Value>(path, None, None).await
     }
 
     pub async fn get_premium_usage(&self) -> BoxedResult<Value> {
         let path = "users/@me/premium-usage";
 
-        self.client.get::<Value>(&path, None, None).await
+        self.client.get::<Value>(path, None, None).await
     }
 
     pub async fn get_saved_messages(&self) -> BoxedResult<Value> {
         let path = "users/@me/saved-messages";
 
-        self.client.get::<Value>(&path, None, None).await
+        self.client.get::<Value>(path, None, None).await
     }
 
     pub async fn get_pomelo_suggestions(&self) -> BoxedResult<Value> {
         let path = "users/@me/pomelo-suggestions";
 
-        self.client.get::<Value>(&path, None, None).await
+        self.client.get::<Value>(path, None, None).await
     }
 
     pub async fn get_survey(&self) -> BoxedResult<Value> {
         let path = "users/@me/survey";
 
-        self.client.get::<Value>(&path, None, None).await
+        self.client.get::<Value>(path, None, None).await
     }
 
     pub async fn get_harvest(&self) -> BoxedResult<Value> {
         let path = "users/@me/harvest";
 
-        self.client.get::<Value>(&path, None, None).await
+        self.client.get::<Value>(path, None, None).await
     }
 
     pub async fn get_recent_avatars(&self) -> BoxedResult<Value> {
         let path = "users/@me/avatars";
 
-        self.client.get::<Value>(&path, None, None).await
+        self.client.get::<Value>(path, None, None).await
     }
 }

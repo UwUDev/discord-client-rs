@@ -52,5 +52,5 @@ tokio = { workspace = true, features = ["rt", "macros", "rt-multi-thread"] }
 zstd = { version = "0.14", default-features = false }
 serde = {workspace = true}
 chrono = {workspace = true}
-base64 = "0.22.1"
+base64 = "0.23.1"
 uuid = { version = "1.18.1", features = ["v4"] }

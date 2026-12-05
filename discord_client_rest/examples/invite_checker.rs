@@ -176,6 +176,7 @@ fn upsert(entries: &mut Vec<SavedInvite>, candidate: SavedInvite) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn check_invite(
     proxy: Option<String>,
     profile: ClientProfile,
@@ -379,7 +380,7 @@ async fn main() -> BoxedResult<()> {
     let mut interrupted = false;
     let mut remaining = handles.into_iter();
 
-    while let Some(handle) = remaining.next() {
+    for handle in remaining.by_ref() {
         let abort_handle = handle.abort_handle();
         tokio::select! {
             _ = &mut ctrl_c => {
@@ -389,11 +390,10 @@ async fn main() -> BoxedResult<()> {
                 break;
             }
             res = handle => {
-                if let Err(e) = res {
-                    if !e.is_cancelled() {
+                if let Err(e) = res
+                    && !e.is_cancelled() {
                         eprintln!("a check task panicked: {e}");
                     }
-                }
             }
         }
     }

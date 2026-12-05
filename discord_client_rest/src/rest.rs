@@ -295,7 +295,7 @@ impl RestClient {
             .await
     }
 
-    pub async fn post<T, B: Clone>(
+    pub async fn post<T, B>(
         &self,
         path: &str,
         body: Option<B>,
@@ -303,13 +303,13 @@ impl RestClient {
     ) -> BoxedResult<T>
     where
         T: DeserializeOwned + Default + Send,
-        B: Serialize + Send + Sync,
+        B: Serialize + Send + Sync + Clone,
     {
         self.request(Method::POST, path, None, body, req_properties)
             .await
     }
 
-    pub async fn put<T, B: Clone>(
+    pub async fn put<T, B>(
         &self,
         path: &str,
         body: Option<B>,
@@ -317,13 +317,13 @@ impl RestClient {
     ) -> BoxedResult<T>
     where
         T: DeserializeOwned + Default + Send,
-        B: Serialize + Send + Sync,
+        B: Serialize + Send + Sync + Clone,
     {
         self.request(Method::PUT, path, None, body, req_properties)
             .await
     }
 
-    pub async fn patch<T, B: Clone>(
+    pub async fn patch<T, B>(
         &self,
         path: &str,
         body: Option<B>,
@@ -331,13 +331,13 @@ impl RestClient {
     ) -> BoxedResult<T>
     where
         T: DeserializeOwned + Default + Send,
-        B: Serialize + Send + Sync,
+        B: Serialize + Send + Sync + Clone,
     {
         self.request(Method::PATCH, path, None, body, req_properties)
             .await
     }
 
-    pub async fn delete<T, B: Clone>(
+    pub async fn delete<T, B>(
         &self,
         path: &str,
         body: Option<B>,
@@ -345,7 +345,7 @@ impl RestClient {
     ) -> BoxedResult<T>
     where
         T: DeserializeOwned + Default + Send,
-        B: Serialize + Send + Sync,
+        B: Serialize + Send + Sync + Clone,
     {
         self.request(Method::DELETE, path, None, body, req_properties)
             .await

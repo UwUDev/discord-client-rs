@@ -23,11 +23,11 @@ members = [
 resolver = "3"
 
 [workspace.dependencies]
-serde = { version = "1.0.219", features = ["derive"] }
-serde_json = "1.0.140"
-serde_path_to_error = "0.1.17"
-chrono = "0.4.41"
-tokio = "1.45.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+serde_path_to_error = "0.1.20"
+chrono = "0.4.45"
+tokio = "1.54.1"
 
 [workspace.package]
 version = "0.1.0"

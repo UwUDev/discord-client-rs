@@ -251,11 +251,9 @@ impl GatewayClient {
                     self.identify_at = Some(Instant::now() + Duration::from_secs(wait));
                 }
             }
-            Event::GatewayReconnect(_) => {
-                if self.automatic_reconnect {
-                    self.close_for_reconnect().await;
-                    self.reconnect_at = Some(Instant::now());
-                }
+            Event::GatewayReconnect(_) if self.automatic_reconnect => {
+                self.close_for_reconnect().await;
+                self.reconnect_at = Some(Instant::now());
             }
             _ => {}
         }

@@ -11,7 +11,7 @@ impl<'a> DiscoveryRest<'a> {
     pub async fn get_categories(&self) -> BoxedResult<Value> {
         let path = "discovery/categories";
 
-        self.client.get::<Value>(&path, None, None).await
+        self.client.get::<Value>(path, None, None).await
     }
 
     pub async fn validate_search_term(&self, term: String) -> BoxedResult<Value> {
@@ -20,7 +20,7 @@ impl<'a> DiscoveryRest<'a> {
         let mut query = HashMap::new();
         query.insert("term".to_string(), term);
 
-        self.client.get(&path, Some(query), None).await
+        self.client.get(path, Some(query), None).await
     }
 
     pub async fn get_guild_requirements(&self, guild_id: u64) -> BoxedResult<Value> {

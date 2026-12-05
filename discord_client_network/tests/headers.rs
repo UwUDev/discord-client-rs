@@ -46,7 +46,6 @@ async fn rest_order() {
         super_properties: Some("sp"),
         locale: Some("en-US"),
         timezone: Some("Europe/Paris"),
-        ..Default::default()
     }
     .build()
     .unwrap();

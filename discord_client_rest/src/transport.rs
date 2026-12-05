@@ -158,7 +158,7 @@ impl Transport {
                     return Err(Box::new(captcha));
                 }
 
-                error!("Bad request to {}: {}", url, resp_json.to_string());
+                error!("Bad request to {}: {}", url, resp_json);
                 return Err("Bad request".into());
             }
             401 if self.logged_in => {

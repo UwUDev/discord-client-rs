@@ -18,9 +18,7 @@ pub struct GuildRest<'a> {
 
 impl<'a> GuildRest<'a> {
     pub fn channel(&self, id: Option<u64>) -> Option<ChannelRest<'_>> {
-        if self.guild_id.is_none() {
-            return None;
-        }
+        self.guild_id?;
         Some(ChannelRest {
             channel_id: id,
             guild_id: self.guild_id.unwrap(),
@@ -33,16 +31,16 @@ impl<'a> GuildRest<'a> {
     }
 
     pub async fn create(&self, create_guild: CreateGuild) -> BoxedResult<Guild> {
-        if let Some(icon) = &create_guild.icon {
-            if icon.as_bytes().len() > MAX_ICON_SIZE {
-                return Err("Encoded icon file is too large".into());
-            }
+        if let Some(icon) = &create_guild.icon
+            && icon.len() > MAX_ICON_SIZE
+        {
+            return Err("Encoded icon file is too large".into());
         }
 
         let path = "guilds";
 
         self.client
-            .post::<Guild, CreateGuild>(&path, Some(create_guild), None)
+            .post::<Guild, CreateGuild>(path, Some(create_guild), None)
             .await
     }
 
@@ -400,13 +398,13 @@ impl<'a> GuildRest<'a> {
     pub async fn get_user_guilds(client: &RestClient) -> BoxedResult<Value> {
         let path = "users/@me/guilds";
 
-        client.get::<Value>(&path, None, None).await
+        client.get::<Value>(path, None, None).await
     }
 
     pub async fn get_join_request_guilds(client: &RestClient) -> BoxedResult<Value> {
         let path = "users/@me/join-request-guilds";
 
-        client.get::<Value>(&path, None, None).await
+        client.get::<Value>(path, None, None).await
     }
 
     pub async fn get_member_verification(&self) -> BoxedResult<Value> {

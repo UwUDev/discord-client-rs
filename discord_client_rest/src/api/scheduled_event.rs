@@ -98,6 +98,6 @@ impl<'a> ScheduledEventRest<'a> {
     ) -> BoxedResult<Vec<GuildScheduledEvent>> {
         let path = "users/@me/scheduled-events";
 
-        client.get(&path, None, None).await
+        client.get(path, None, None).await
     }
 }

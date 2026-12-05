@@ -75,10 +75,10 @@ async fn main() {
         }
         let event = event.unwrap();
         if let Event::TypingStart(typing_start_event) = event.clone() {
-            if let Some(member) = typing_start_event.member {
-                if let Some(user) = member.user {
-                    verify_if_user_is_clan_member(user, &mut found)
-                }
+            if let Some(member) = typing_start_event.member
+                && let Some(user) = member.user
+            {
+                verify_if_user_is_clan_member(user, &mut found)
             }
         } else if let Event::GuildMemberUpdate(guild_member) = event.clone() {
             verify_if_user_is_clan_member(guild_member.user, &mut found)

@@ -11,21 +11,19 @@ impl<'a> RelationshipRest<'a> {
     pub async fn get_all(&self) -> BoxedResult<Vec<Relationship>> {
         let path = "users/@me/relationships";
 
-        self.client
-            .get::<Vec<Relationship>>(&path, None, None)
-            .await
+        self.client.get::<Vec<Relationship>>(path, None, None).await
     }
 
     pub async fn get_game_relationships(&self) -> BoxedResult<Value> {
         let path = "users/@me/game-relationships";
 
-        self.client.get::<Value>(&path, None, None).await
+        self.client.get::<Value>(path, None, None).await
     }
 
     pub async fn get_friend_suggestions(&self) -> BoxedResult<Value> {
         let path = "friend-suggestions";
 
-        self.client.get::<Value>(&path, None, None).await
+        self.client.get::<Value>(path, None, None).await
     }
 
     pub async fn ignore(&self, user_id: u64) -> BoxedResult<()> {

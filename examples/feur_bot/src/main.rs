@@ -26,27 +26,27 @@ async fn main() {
                 continue;
             }
 
-            if let Some(content) = message_create.message.content {
-                if content.to_lowercase().ends_with("quoi") {
-                    let message_reference = MessageReferenceBuilder::default()
-                        .message_id(message_create.message.id)
-                        .channel_id(message_create.message.channel_id)
-                        .guild_id(message_create.message.guild_id)
-                        .build()
-                        .unwrap();
+            if let Some(content) = message_create.message.content
+                && content.to_lowercase().ends_with("quoi")
+            {
+                let message_reference = MessageReferenceBuilder::default()
+                    .message_id(message_create.message.id)
+                    .channel_id(message_create.message.channel_id)
+                    .guild_id(message_create.message.guild_id)
+                    .build()
+                    .unwrap();
 
-                    let message = MessageBuilder::default()
-                        .content("Feur !")
-                        .message_reference(message_reference)
-                        .build()
-                        .unwrap();
+                let message = MessageBuilder::default()
+                    .content("Feur !")
+                    .message_reference(message_reference)
+                    .build()
+                    .unwrap();
 
-                    rest_client
-                        .message(message_create.message.channel_id)
-                        .send(message)
-                        .await
-                        .unwrap();
-                }
+                rest_client
+                    .message(message_create.message.channel_id)
+                    .send(message)
+                    .await
+                    .unwrap();
             }
         }
     }

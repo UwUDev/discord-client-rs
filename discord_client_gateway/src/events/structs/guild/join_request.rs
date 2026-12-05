@@ -38,14 +38,16 @@ pub enum JoinRequestStatus {
     APPROVED,
 }
 
-impl JoinRequestStatus {
-    pub fn from_str(status: &str) -> Option<Self> {
+impl std::str::FromStr for JoinRequestStatus {
+    type Err = String;
+
+    fn from_str(status: &str) -> Result<Self, Self::Err> {
         match status {
-            "STARTED" => Some(JoinRequestStatus::STARTED),
-            "SUBMITTED" => Some(JoinRequestStatus::SUBMITTED),
-            "REJECTED" => Some(JoinRequestStatus::REJECTED),
-            "APPROVED" => Some(JoinRequestStatus::APPROVED),
-            _ => None,
+            "STARTED" => Ok(JoinRequestStatus::STARTED),
+            "SUBMITTED" => Ok(JoinRequestStatus::SUBMITTED),
+            "REJECTED" => Ok(JoinRequestStatus::REJECTED),
+            "APPROVED" => Ok(JoinRequestStatus::APPROVED),
+            _ => Err(format!("Invalid GuildJoinRequestStatus: {status}")),
         }
     }
 }
@@ -68,8 +70,5 @@ where
     D: serde::Deserializer<'de>,
 {
     let s = String::deserialize(deserializer)?;
-    JoinRequestStatus::from_str(&s).ok_or(serde::de::Error::custom(format!(
-        "Invalid GuildJoinRequestStatus: {}",
-        s
-    )))
+    s.parse().map_err(serde::de::Error::custom)
 }

@@ -12,7 +12,7 @@ impl<'a> StageRest<'a> {
         let path = "stage-instances";
 
         self.client
-            .post::<StageInstance, Value>(&path, Some(stage), None)
+            .post::<StageInstance, Value>(path, Some(stage), None)
             .await
     }
 

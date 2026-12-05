@@ -10,7 +10,7 @@ impl<'a> StickerRest<'a> {
     pub async fn get_packs(&self) -> BoxedResult<Value> {
         let path = "sticker-packs";
 
-        self.client.get::<Value>(&path, None, None).await
+        self.client.get::<Value>(path, None, None).await
     }
 
     pub async fn get_pack(&self, pack_id: u64) -> BoxedResult<Value> {

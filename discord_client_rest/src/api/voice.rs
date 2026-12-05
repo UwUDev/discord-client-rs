@@ -11,7 +11,7 @@ impl<'a> VoiceRest<'a> {
     pub async fn get_regions(&self) -> BoxedResult<Value> {
         let path = "voice/regions";
 
-        self.client.get::<Value>(&path, None, None).await
+        self.client.get::<Value>(path, None, None).await
     }
 
     pub async fn get_guild_regions(&self, guild_id: u64) -> BoxedResult<Value> {

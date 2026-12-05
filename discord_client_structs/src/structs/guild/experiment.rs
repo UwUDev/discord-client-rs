@@ -24,7 +24,7 @@ impl<'de> Deserialize<'de> for GuildExperiment {
         let v: Vec<serde_json::Value> = Deserialize::deserialize(deserializer)?;
         Ok(GuildExperiment {
             hash: v
-                .get(0)
+                .first()
                 .cloned()
                 .unwrap_or_default()
                 .as_i64()
@@ -88,7 +88,7 @@ impl<'de> Deserialize<'de> for GuildExperiment {
                 .unwrap_or_default()
                 .as_str()
                 .map(|s| s.to_string()),
-            holdout_bucket: v.get(7).cloned().unwrap_or_default().as_i64().map(|i| i),
+            holdout_bucket: v.get(7).cloned().unwrap_or_default().as_i64(),
             aa_mode: v
                 .get(8)
                 .cloned()
@@ -139,7 +139,7 @@ impl<'de> Deserialize<'de> for ExperimentPopulation {
         let v: Vec<serde_json::Value> = Deserialize::deserialize(deserializer)?;
         Ok(ExperimentPopulation {
             ranges: v
-                .get(0)
+                .first()
                 .cloned()
                 .unwrap_or_default()
                 .as_array()
@@ -179,7 +179,7 @@ impl<'de> Deserialize<'de> for ExperimentPopulationRange {
         let v: Vec<serde_json::Value> = Deserialize::deserialize(deserializer)?;
         Ok(ExperimentPopulationRange {
             bucket: v
-                .get(0)
+                .first()
                 .cloned()
                 .unwrap_or_default()
                 .as_i64()

@@ -12,7 +12,7 @@ impl<'a> SoundboardRest<'a> {
         let path = "soundboard-default-sounds";
 
         self.client
-            .get::<Vec<SoundboardSound>>(&path, None, None)
+            .get::<Vec<SoundboardSound>>(path, None, None)
             .await
     }
 

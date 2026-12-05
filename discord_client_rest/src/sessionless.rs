@@ -59,13 +59,14 @@ impl SessionlessClient {
             proxy,
         };
 
-        if auto_fingerprint && client.fingerprint().await.is_none() {
-            if let Err(e) = client.experiments().get_assignments(false).await {
-                warn!(
-                    "failed to obtain a fingerprint (continuing without one): {}",
-                    e
-                );
-            }
+        if auto_fingerprint
+            && client.fingerprint().await.is_none()
+            && let Err(e) = client.experiments().get_assignments(false).await
+        {
+            warn!(
+                "failed to obtain a fingerprint (continuing without one): {}",
+                e
+            );
         }
 
         Ok(client)
@@ -101,7 +102,7 @@ impl SessionlessClient {
             .await
     }
 
-    pub async fn post<T, B: Clone>(
+    pub async fn post<T, B>(
         &self,
         path: &str,
         body: Option<B>,
@@ -109,7 +110,7 @@ impl SessionlessClient {
     ) -> BoxedResult<T>
     where
         T: DeserializeOwned + Default + Send,
-        B: Serialize + Send + Sync,
+        B: Serialize + Send + Sync + Clone,
     {
         self.request(Method::POST, path, None, body, req_properties)
             .await

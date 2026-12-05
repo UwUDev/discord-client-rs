@@ -12,7 +12,7 @@ use std::sync::atomic::AtomicBool;
 // kept when a new connection has to identify again
 #[derive(Clone, Debug)]
 pub struct Previous {
-    pub client_state: ClientState,
+    pub(crate) client_state: ClientState,
     pub active: Arc<AtomicBool>,
     pub status: StatusType,
     pub account: AccountPresence,
@@ -45,7 +45,7 @@ pub struct GatewayClientBuilder {
     pub native_build_number: Option<u32>,
     pub client_session: Option<ClientSession>,
     pub proxy: Option<String>,
-    pub subscriptions: Subscriptions,
+    pub(crate) subscriptions: Subscriptions,
     pub previous: Previous,
 }
 

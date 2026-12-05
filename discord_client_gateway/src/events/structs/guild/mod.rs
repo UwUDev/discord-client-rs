@@ -91,10 +91,7 @@ impl<'de> Deserialize<'de> for GuildMemberRemoveEvent {
             .and_then(|s| s.parse().ok())
             .ok_or_else(|| serde::de::Error::custom("Format user.id invalide"))?;
 
-        let user = match User::deserialize(value["user"].clone()) {
-            Ok(u) => Some(u),
-            Err(_) => None,
-        };
+        let user = User::deserialize(value["user"].clone()).ok();
 
         Ok(GuildMemberRemoveEvent {
             guild_id,

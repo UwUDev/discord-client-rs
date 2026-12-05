@@ -63,7 +63,6 @@ async fn main() {
                 }
                 Err(err) => {
                     let mut file = OpenOptions::new()
-                        .write(true)
                         .append(true)
                         .create(true)
                         .open("fails.txt")
