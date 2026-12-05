@@ -41,9 +41,9 @@ name = "invite_checker"
 path = "examples/invite_checker.rs"
 
 [dependencies]
-discord_client_structs = { path = "../discord_client_structs" }
-discord_client_utils = { path = "../discord_client_utils" }
-discord_client_network = { path = "../discord_client_network" }
+discord_client_structs = { path = "../discord_client_structs", version = "0.3.0" }
+discord_client_utils = { path = "../discord_client_utils", version = "0.2.0" }
+discord_client_network = { path = "../discord_client_network", version = "0.1.0" }
 tokio = { workspace = true, features = ["rt", "macros", "rt-multi-thread", "signal", "time"] }
 iana-time-zone = "0.1.63"
 serde_json = {workspace = true, features = ["preserve_order"]}

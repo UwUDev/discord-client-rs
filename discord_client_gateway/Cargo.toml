@@ -41,11 +41,11 @@ path = "examples/clan_finder.rs"
 required-features = ["debug_events"]
 
 [dependencies]
-discord_client_structs = { path = "../discord_client_structs" }
-discord_client_macros = { path = "../discord_client_macros" }
-discord_client_utils = { path = "../discord_client_utils" }
+discord_client_structs = { path = "../discord_client_structs", version = "0.3.0" }
+discord_client_macros = { path = "../discord_client_macros", version = "0.3.0" }
+discord_client_utils = { path = "../discord_client_utils", version = "0.2.0" }
 futures-util = { version = "0.3.31", default-features = false }
-discord_client_network = { path = "../discord_client_network" }
+discord_client_network = { path = "../discord_client_network", version = "0.1.0" }
 serde_json = {workspace = true, features = ["preserve_order"]}
 serde_path_to_error = {workspace = true}
 tokio = { workspace = true, features = ["rt", "macros", "rt-multi-thread"] }

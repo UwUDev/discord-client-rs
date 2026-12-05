@@ -4,8 +4,10 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 description.workspace = true
+repository = "https://github.com/UwUDev/discord-client-rs"
+license = "MIT"
 
 [dependencies]
-discord_client_structs = { path = "../discord_client_structs" }
-discord_client_network = { path = "../discord_client_network" }
+discord_client_structs = { path = "../discord_client_structs", version = "0.3.0" }
+discord_client_network = { path = "../discord_client_network", version = "0.1.0" }
 serde_json = { workspace = true, features = ["preserve_order"] }
