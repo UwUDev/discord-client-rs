@@ -2,11 +2,12 @@
 
 A high-level Rust implementation of the Discord REST API, designed to provide a robust and efficient client-side interface to Discord's HTTP API.
 
-This crate offers a seamless integration for Discord bot developers, featuring:
+This crate is for user accounts, bot accounts are not supported. It features:
 
 - **Automatic ratelimit handling** for all REST requests
 - **TLS impersonation** and **HTTP/2 (H2) mimicing** of Discord Phoenix to avoid detection
-- Automated token login and session management
+- QR code login
+- HTTP or SOCKS5 proxies
 - ~~Cloudflare clearance challenge solving~~ not required anymore
 - Efficient handling of Discord's REST responses
 - Captcha detection and handling
@@ -22,7 +23,7 @@ Add this crate to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-discord_client_rest = "0.1.0"
+discord_client_rest = { git = "https://github.com/UwUDev/discord-client-rs" }
 ```
 
 ### Creating a client
@@ -98,6 +99,19 @@ let rest = RestClient::connect(token.clone(), None, None, None, Some(proxy.to_st
 let gateway = GatewayClient::builder(token).proxy(proxy).connect().await?;
 ```
 
+### Captcha
+
+A request that needs a captcha fails with `CaptchaRequiredError`. Solve it, then send the same request again:
+
+```rust
+if let Some(captcha) = error.downcast_ref::<CaptchaRequiredError>() {
+    let key = solve(&captcha.captcha_sitekey, &captcha.captcha_rqdata);
+    let props = RequestPropertiesBuilder::default()
+        .solved_captcha(captcha.solved(key))
+        .build()?;
+}
+```
+
 ### Window focus
 
 `client_app_state` is `focused` by default. The session is shared, so this changes REST and gateway at once:
@@ -120,42 +134,37 @@ println!("Build Number: {}", client.profile.client_build_number);
 - **[Channel](examples/channel.rs)**
 - **[DM](examples/dm.rs)**
 - **[Group](examples/group.rs)**
+- **[Guild](examples/guild.rs)**
 - **[Message](examples/message.rs)**
+- **[Sessionless](examples/sessionless.rs)**
+- **[Invite checker](examples/invite_checker.rs)**
 
 
 ### Making custom requests
 
 ```rust
-let path = "/channels/1234567890/messages";
-
 let props = RequestPropertiesBuilder::default()
-    // .context(....)
+    // .context(...)
     // .solved_captcha(...)
     .build()?;
 
-// Any struct that implements Serialize can be used as the body
-let body = MessageBuilder::default()
-    .content("Hello, world!")
-    .build()?;
+// any struct that implements Serialize can be the body
+let body = MessageBuilder::default().content("Hello, world!").build()?;
 
-// This will automatically handle ratelimits and return the response
-// The return type is an Option<T> where T is Deserialize
-let resp: ? = self.client
-            .post::<Message, Message>(&path, Some(message), Some(props))
-            .await?;
+// handles rate limits, the response type must implement Deserialize and Default
+let message: Message = client
+    .post("channels/1234567890/messages", Some(body), Some(props))
+    .await?;
 ```
 
-You call also use `put`, `patch`, `delete`, `get` methods to make requests.
-
-The `get` method is used to make requests that cannot send a body but instead can receive query parameters.
+`put`, `patch` and `delete` work the same way. `get` takes query parameters instead of a body:
 
 ```rust
-let path = format!("channels/{}/messages/search", self.channel_id);
+let query = HashMap::from([("limit".to_string(), "10".to_string())]);
 
-// Format is HashMap<String, String> for the query
-self.client
-    .get::<MessageSearchResult>(&path, Some(query.to_map()), None)
-    .await
+let messages: Vec<Message> = client
+    .get("channels/1234567890/messages", Some(query), None)
+    .await?;
 ```
 
 ## Supported interactions
@@ -922,7 +931,7 @@ self.client
   - [ ] Get Application Entitlement
   - [ ] Consume Application Entitlement
   - [ ] Delete Application Entitlement
-  - [ ] Get Gift Code
+  - [x] Get Gift Code
   - [ ] Redeem Gift Code
   - [ ] List User Gift Codes
   - [ ] Create User Gift Code

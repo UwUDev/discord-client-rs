@@ -1,6 +1,6 @@
 [package]
 name = "discord_client_network"
-version.workspace = true
+version = "0.1.0"
 edition.workspace = true
 authors.workspace = true
 description = "HTTP and WebSocket clients matching Discord Phoenix on the wire"

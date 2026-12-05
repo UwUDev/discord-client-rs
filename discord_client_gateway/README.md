@@ -2,16 +2,16 @@
 
 A high-level Rust implementation of the Discord gateway, designed to provide a robust and efficient client-side connection to Discord's real-time WebSocket API.
 
-This crate offers a seamless integration for Discord bot developers, featuring:
+This crate is for user accounts, bot accounts are not supported. It features:
 
 - **Zstd-stream decompression** support for Discord's compressed payloads
 - **TLS impersonation** and **HTTP/2 (H2) mimicing** of Discord Phoenix to avoid detection
 - Automatic heartbeat with sequence number handling
 - Efficient handling of Discord's WebSocket events
-- Automatic shard management for scalable bot implementations
+- HTTP and SOCKS5 proxies
 - Reconnect and resume support
 
-Whether you're building a simple bot or a complete Discord client reimplementation, this crate provides the tools you need to establish and maintain a reliable connection to Discord's gateway.
+Whether you're automating a few things or building a complete Discord client, this crate provides the tools you need to establish and maintain a reliable connection to Discord's gateway.
 
 ## Key Features
 
@@ -28,7 +28,7 @@ Add this crate to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-discord_client_gateway = "0.1.0"
+discord_client_gateway = { git = "https://github.com/UwUDev/discord-client-rs" }
 ```
 
 ### Creating a client
@@ -40,6 +40,8 @@ let token = "CLIENT_TOKEN".to_string();
 let mut client = GatewayClient::builder(token)
     // .automatic_reconnect(false)
     // .client_session(...) // same session as the REST client
+    // .profile(...) // another Phoenix build
+    // .proxy("socks5h://127.0.0.1:1080")
     .connect()
     .await
     .unwrap();
@@ -53,7 +55,7 @@ loop {
     println!("{}", event);
     // Print the new messages content
     if let Event::MessageCreate(message_create) = event {
-        let centent = message_create.message.content.unwrap_or("No content".to_string());
+        let content = message_create.message.content.unwrap_or("No content".to_string());
         println!("Message: {}", content);
     }
 }
