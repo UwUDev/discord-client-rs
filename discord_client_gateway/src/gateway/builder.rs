@@ -44,6 +44,7 @@ pub struct GatewayClientBuilder {
     pub client_build_number: Option<u32>,
     pub native_build_number: Option<u32>,
     pub client_session: Option<ClientSession>,
+    pub proxy: Option<String>,
     pub subscriptions: Subscriptions,
     pub previous: Previous,
 }
@@ -52,6 +53,12 @@ impl GatewayClientBuilder {
     // use the same session as the REST client
     pub fn client_session(mut self, client_session: ClientSession) -> Self {
         self.client_session = Some(client_session);
+        self
+    }
+
+    // http, socks5 or socks5h
+    pub fn proxy(mut self, proxy: impl Into<String>) -> Self {
+        self.proxy = Some(proxy.into());
         self
     }
 

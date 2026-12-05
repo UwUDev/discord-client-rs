@@ -2,6 +2,7 @@ use crate::BoxedResult;
 use crate::api::sessionless::experiments::SessionlessExperimentsRest;
 use crate::api::sessionless::invite::SessionlessInviteRest;
 use crate::bootstrap::DEFAULT_API_VERSION;
+use crate::remote_auth::RemoteAuth;
 use crate::rest::RequestProperties;
 use crate::super_prop::build_super_props;
 use crate::transport::{ApiRequest, Transport, extra_headers};
@@ -24,6 +25,7 @@ pub struct SessionlessClient {
     pub profile: ClientProfile,
     client_session: ClientSession,
     fingerprint: Mutex<Option<String>>,
+    pub(crate) proxy: Option<String>,
 }
 
 impl SessionlessClient {
@@ -54,6 +56,7 @@ impl SessionlessClient {
             profile,
             client_session,
             fingerprint: Mutex::new(fingerprint),
+            proxy,
         };
 
         if auto_fingerprint && client.fingerprint().await.is_none() {
@@ -74,6 +77,10 @@ impl SessionlessClient {
 
     pub fn invite(&self) -> SessionlessInviteRest<'_> {
         SessionlessInviteRest { client: self }
+    }
+
+    pub async fn remote_auth(&self) -> BoxedResult<RemoteAuth<'_>> {
+        RemoteAuth::connect(self).await
     }
 
     pub async fn fingerprint(&self) -> Option<String> {

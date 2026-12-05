@@ -13,8 +13,9 @@ use discord_client_structs::structs::user::status::StatusType::Unknown;
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt, TryStreamExt};
 use serde_json::Value;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, LazyLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::{Mutex, Notify};
 use tokio::time::{Duration, Instant, sleep_until, timeout};
@@ -27,10 +28,30 @@ const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 pub type Sink = Arc<Mutex<SplitSink<WebSocket, Message>>>;
 
-// shared so that reconnections resume the TLS session
-async fn open_websocket(url: String, profile: &ClientProfile) -> BoxedResult<WebSocket> {
-    static CLIENT: OnceLock<WsClient> = OnceLock::new();
-    let client = CLIENT.get_or_init(WsClient::new);
+// kept so that reconnections resume the TLS session
+// one per proxy, a session ticket must not follow to another ip
+fn ws_client(proxy: Option<&str>) -> BoxedResult<WsClient> {
+    static CLIENTS: LazyLock<std::sync::Mutex<HashMap<Option<String>, WsClient>>> =
+        LazyLock::new(Default::default);
+    let mut clients = CLIENTS.lock().unwrap_or_else(|e| e.into_inner());
+    let key = proxy.map(str::to_string);
+    if let Some(client) = clients.get(&key) {
+        return Ok(client.clone());
+    }
+    let client = match proxy {
+        Some(proxy) => WsClient::new().with_proxy(proxy)?,
+        None => WsClient::new(),
+    };
+    clients.insert(key, client.clone());
+    Ok(client)
+}
+
+async fn open_websocket(
+    url: String,
+    profile: &ClientProfile,
+    proxy: Option<&str>,
+) -> BoxedResult<WebSocket> {
+    let client = ws_client(proxy)?;
     let headers = gateway_headers(&profile.user_agent)?;
     limit(CONNECT_TIMEOUT, async {
         Ok(client.connect(&url, headers).await?.0)
@@ -93,6 +114,7 @@ impl GatewayClient {
             client_build_number,
             native_build_number,
             client_session,
+            proxy,
             subscriptions,
             previous,
         } = builder;
@@ -104,7 +126,12 @@ impl GatewayClient {
         let client_session =
             client_session.unwrap_or_else(|| ClientSession::with_profile(&profile));
 
-        let websocket = open_websocket(gateway_url("wss://gateway.discord.gg/"), &profile).await?;
+        let websocket = open_websocket(
+            gateway_url("wss://gateway.discord.gg/"),
+            &profile,
+            proxy.as_deref(),
+        )
+        .await?;
         let (mut tx, mut rx) = websocket.split();
 
         // Phoenix does not wait for hello
@@ -160,6 +187,7 @@ impl GatewayClient {
             auth_session_id_hash: None,
             resume_gateway_url: None,
             profile,
+            proxy,
             subscriptions,
             last_sequence,
             heartbeat_ack,
@@ -239,6 +267,7 @@ impl GatewayClient {
         let websocket = open_websocket(
             gateway_url(&format!("{}/", url.trim_end_matches('/'))),
             &self.profile,
+            self.proxy.as_deref(),
         )
         .await?;
         let (mut tx, mut rx) = websocket.split();
@@ -325,6 +354,7 @@ impl GatewayClient {
             client_build_number: None,
             native_build_number: None,
             client_session: Some(self.client_session.clone()),
+            proxy: self.proxy.clone(),
             subscriptions: self.subscriptions.clone(),
             previous: Previous {
                 client_state: self.client_state.clone(),

@@ -48,10 +48,16 @@ impl RestHeaders<'_> {
     }
 }
 
-// tungstenite reorders headers, this gives Origin then user-agent
 pub fn gateway_headers(user_agent: &str) -> Result<HeaderMap, InvalidHeaderValue> {
     let mut headers = HeaderMap::new();
     headers.insert("user-agent", HeaderValue::from_str(user_agent)?);
     headers.insert("origin", HeaderValue::from_static(ORIGIN));
+    Ok(headers)
+}
+
+pub fn remote_auth_headers(user_agent: &str) -> Result<HeaderMap, InvalidHeaderValue> {
+    let mut headers = HeaderMap::new();
+    headers.insert("origin", HeaderValue::from_static(ORIGIN));
+    headers.insert("user-agent", HeaderValue::from_str(user_agent)?);
     Ok(headers)
 }

@@ -2,6 +2,7 @@ pub mod cookies;
 pub mod fingerprint;
 pub mod headers;
 pub mod http;
+mod proxy;
 pub mod tls;
 pub mod ws;
 

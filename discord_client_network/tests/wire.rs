@@ -1,4 +1,5 @@
-use discord_client_network::{CertificateDer, fingerprint, http, tungstenite, ws::WsClient};
+use discord_client_network::ws::WsClient;
+use discord_client_network::*;
 use futures_util::{SinkExt, StreamExt};
 use rustls::ServerConfig;
 use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
@@ -297,4 +298,114 @@ async fn ws_hello_resumption_and_frames() {
         let _ = tls.shutdown().await;
         task.await.unwrap();
     }
+}
+
+async fn proxy(socks: bool, port: u16) -> (u16, tokio::task::JoinHandle<Vec<u8>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let local = listener.local_addr().unwrap().port();
+    let task = tokio::spawn(async move {
+        let (mut client, _) = listener.accept().await.unwrap();
+        let mut asked = Vec::new();
+        if socks {
+            // greeting, then user and password
+            let mut greeting = [0; 2];
+            client.read_exact(&mut greeting).await.unwrap();
+            let mut methods = vec![0; greeting[1] as usize];
+            client.read_exact(&mut methods).await.unwrap();
+            assert!(methods.contains(&2));
+            client.write_all(&[5, 2]).await.unwrap();
+            for skip in [1, 0] {
+                for _ in 0..skip {
+                    client.read_u8().await.unwrap();
+                }
+                let mut value = vec![0; client.read_u8().await.unwrap() as usize];
+                client.read_exact(&mut value).await.unwrap();
+                asked.extend(value);
+                asked.push(b' ');
+            }
+            client.write_all(&[1, 0]).await.unwrap();
+            let mut head = [0; 4];
+            client.read_exact(&mut head).await.unwrap();
+            let len = match head[3] {
+                1 => 4,
+                4 => 16,
+                _ => client.read_u8().await.unwrap() as usize,
+            };
+            let mut target = vec![0; len + 2];
+            client.read_exact(&mut target).await.unwrap();
+            asked.extend(&target[..len]);
+            client
+                .write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0])
+                .await
+                .unwrap();
+        } else {
+            while !asked.ends_with(b"\r\n\r\n") {
+                asked.push(client.read_u8().await.unwrap());
+            }
+            client.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.unwrap();
+        }
+        let mut server = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        tokio::spawn(async move {
+            let _ = tokio::io::copy_bidirectional(&mut client, &mut server).await;
+        });
+        asked
+    });
+    (local, task)
+}
+
+#[tokio::test]
+async fn same_fingerprint_through_proxies() {
+    for (scheme, socks) in [("http", false), ("socks5", true), ("socks5h", true)] {
+        let server = Server::new(&[]).await;
+        let (port, asked) = proxy(socks, server.port).await;
+        let client = WsClient::with_roots(std::slice::from_ref(&server.root))
+            .unwrap()
+            .with_proxy(&format!("{scheme}://me:p%40ss@127.0.0.1:{port}"))
+            .unwrap();
+        let url = format!("wss://localhost:{}/", server.port);
+        let task = tokio::spawn(async move { client.connect(&url, HeaderMap::new()).await });
+        let (hello, _tls) = server.accept().await;
+        assert_eq!(hello.ja4(), fingerprint::JA4_GATEWAY);
+        let asked = asked.await.unwrap();
+        let text = String::from_utf8_lossy(&asked);
+        match scheme {
+            "http" => {
+                assert!(text.starts_with(&format!("CONNECT localhost:{} HTTP/1.1", server.port)));
+                // base64 of me:p@ss
+                assert!(text.contains("Proxy-Authorization: Basic bWU6cEBzcw=="));
+            }
+            "socks5h" => assert!(text.starts_with("me p@ss localhost")),
+            _ => assert!(text.starts_with("me p@ss ") && !text.contains("localhost")),
+        }
+        task.abort();
+
+        let server = Server::new(&[b"h2"]).await;
+        let (port, asked) = proxy(socks, server.port).await;
+        let client = http::client_builder_with_roots(std::slice::from_ref(&server.root))
+            .unwrap()
+            .proxy(reqwest::Proxy::all(format!("{scheme}://me:p%40ss@127.0.0.1:{port}")).unwrap())
+            .build()
+            .unwrap();
+        let url = format!("https://localhost:{}/", server.port);
+        let task = tokio::spawn(async move { client.get(url).send().await });
+        let (hello, _tls) = server.accept().await;
+        assert_eq!(hello.ja4(), fingerprint::JA4_REST);
+        let asked = asked.await.unwrap();
+        let text = String::from_utf8_lossy(&asked).to_lowercase();
+        match scheme {
+            "http" => assert!(text.contains("proxy-authorization: basic bwu6cebzcw==")),
+            "socks5h" => assert!(text.starts_with("me p@ss localhost")),
+            _ => assert!(text.starts_with("me p@ss ") && !text.contains("localhost")),
+        }
+        task.abort();
+    }
+}
+
+#[test]
+fn bad_proxy_urls() {
+    for url in ["https://host:1", "ftp://host", "socks5://"] {
+        let error = WsClient::new().with_proxy(url).err().unwrap();
+        assert!(!error.to_string().contains("host:1"));
+    }
+    assert!(WsClient::new().with_proxy("user:secret@host:8080").is_ok());
 }

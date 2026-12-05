@@ -73,6 +73,31 @@ let gateway = GatewayClient::builder(token)
     .await?;
 ```
 
+### QR code login
+
+```rust
+let client = SessionlessClient::connect(None, None, None, None, None, true).await?;
+let mut auth = client.remote_auth().await?;
+let token = loop {
+    match auth.next_event().await? {
+        RemoteAuthEvent::Code(url) => println!("show as QR code: {url}"),
+        RemoteAuthEvent::Scanned(user) => println!("confirm on the phone, {}", user.username),
+        RemoteAuthEvent::Token(token) => break token,
+        RemoteAuthEvent::Cancelled => return Ok(()),
+    }
+};
+```
+
+### Proxy
+
+`http://`, `socks5://` and `socks5h://`, with `user:password@` if needed. Give it to both clients, the QR code login uses the one of its `SessionlessClient`:
+
+```rust
+let proxy = "socks5h://user:password@127.0.0.1:1080";
+let rest = RestClient::connect(token.clone(), None, None, None, Some(proxy.to_string())).await?;
+let gateway = GatewayClient::builder(token).proxy(proxy).connect().await?;
+```
+
 ### Window focus
 
 `client_app_state` is `focused` by default. The session is shared, so this changes REST and gateway at once:

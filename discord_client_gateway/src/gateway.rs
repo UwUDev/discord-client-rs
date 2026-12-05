@@ -40,6 +40,7 @@ pub struct GatewayClient {
     resume_gateway_url: Option<String>,
     subscriptions: Subscriptions,
     profile: ClientProfile,
+    proxy: Option<String>,
     last_sequence: Arc<AtomicU32>,
     heartbeat_ack: Arc<AtomicBool>,
     // no heartbeat answer
@@ -77,6 +78,7 @@ impl GatewayClient {
             client_build_number: None,
             native_build_number: None,
             client_session: None,
+            proxy: None,
             subscriptions: Subscriptions::default(),
             previous: Previous::default(),
         }

@@ -52,6 +52,8 @@ serde = { workspace = true, features = ["derive"] }
 log = "0.4.27"
 derive_builder = "0.20.2"
 chrono.workspace = true
+aws-lc-rs = "1"
+futures-util = { version = "0.3.31", default-features = false, features = ["sink"] }
 
 [dev-dependencies]
 regex = "1.11.1"
