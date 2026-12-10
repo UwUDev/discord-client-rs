@@ -58,13 +58,21 @@ fn properties(profile: &ClientProfile, session: &ClientSession) -> Map<String, V
         "runtime_environment": "appimage",
         "display_server": display_server(),
         "client_build_number": profile.client_build_number,
-        "native_build_number": profile.native_build_number,
         "client_event_source": null,
         "launch_signature": session.launch_signature.to_string(),
     }) else {
         unreachable!()
     };
-    map
+    // sits after client_build_number, only when the build sends it
+    let mut out = Map::new();
+    for (key, value) in map {
+        let after = key == "client_build_number";
+        out.insert(key, value);
+        if let (true, Some(native)) = (after, profile.native_build_number) {
+            out.insert("native_build_number".into(), json!(native));
+        }
+    }
+    out
 }
 
 pub fn super_properties(

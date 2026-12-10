@@ -122,7 +122,7 @@ impl GatewayClient {
 
         profile.capabilities = capabilities.unwrap_or(profile.capabilities);
         profile.client_build_number = client_build_number.unwrap_or(profile.client_build_number);
-        profile.native_build_number = native_build_number.unwrap_or(profile.native_build_number);
+        profile.native_build_number = native_build_number.or(profile.native_build_number);
         let client_session =
             client_session.unwrap_or_else(|| ClientSession::with_profile(&profile));
 

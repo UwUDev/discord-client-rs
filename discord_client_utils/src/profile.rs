@@ -6,10 +6,41 @@ use std::time::Duration;
 
 type BoxedError = Box<dyn Error + Send + Sync>;
 
-pub const LATEST_LINUX_PROFILE: &str = "https://raw.githubusercontent.com/UwUDev/phoenix-extractor/refs/heads/master/builds/latest-linux-x64/all.json";
+const PROFILES_URL: &str =
+    "https://raw.githubusercontent.com/UwUDev/phoenix-extractor/refs/heads/master/builds";
 
-pub async fn fetch_latest_linux_profile(proxy: Option<&str>) -> Result<ClientProfile, BoxedError> {
-    fetch_profile(LATEST_LINUX_PROFILE, proxy).await
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Channel {
+    #[default]
+    Stable,
+    Ptb,
+    Canary,
+    Development,
+}
+
+impl Channel {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Channel::Stable => "stable",
+            Channel::Ptb => "ptb",
+            Channel::Canary => "canary",
+            Channel::Development => "development",
+        }
+    }
+}
+
+pub fn latest_linux_profile_url(channel: Channel) -> String {
+    format!(
+        "{PROFILES_URL}/latest-{}-linux-x64/all.json",
+        channel.as_str()
+    )
+}
+
+pub async fn fetch_latest_linux_profile(
+    channel: Channel,
+    proxy: Option<&str>,
+) -> Result<ClientProfile, BoxedError> {
+    fetch_profile(&latest_linux_profile_url(channel), proxy).await
 }
 
 // url of an all.json from phoenix-extractor
@@ -63,7 +94,7 @@ mod tests {
 
     fn all_json(ja4_rest: &str) -> String {
         let build_info = serde_json::to_value(ClientProfile {
-            native_build_number: 1,
+            native_build_number: Some(1),
             ..Default::default()
         })
         .unwrap();
@@ -81,7 +112,7 @@ mod tests {
     #[test]
     fn same_fingerprint_gives_the_profile() {
         let profile = profile_from_all_json(&all_json(fingerprint::JA4_REST)).unwrap();
-        assert_eq!(profile.native_build_number, 1);
+        assert_eq!(profile.native_build_number, Some(1));
     }
 
     #[test]
@@ -95,5 +126,25 @@ mod tests {
     fn build_info_alone_is_refused() {
         let build_info = serde_json::to_string(&ClientProfile::default()).unwrap();
         assert!(profile_from_all_json(&build_info).is_err());
+    }
+
+    #[test]
+    fn url_names_the_channel() {
+        assert!(
+            latest_linux_profile_url(Channel::Canary)
+                .ends_with("/latest-canary-linux-x64/all.json")
+        );
+        assert!(latest_linux_profile_url(Channel::default()).contains("/latest-stable-linux-x64/"));
+    }
+
+    #[test]
+    fn build_without_native_number_is_read() {
+        let mut all: Value = serde_json::from_str(&all_json(fingerprint::JA4_REST)).unwrap();
+        all["build_info"]
+            .as_object_mut()
+            .unwrap()
+            .remove("native_build_number");
+        let profile = profile_from_all_json(&all.to_string()).unwrap();
+        assert_eq!(profile.native_build_number, None);
     }
 }

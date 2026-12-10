@@ -13,7 +13,9 @@ pub struct ClientProfile {
     pub release_channel: String,
     pub design_id: u32,
     pub client_build_number: u32,
-    pub native_build_number: u32,
+    // newer builds do not send it
+    #[serde(default)]
+    pub native_build_number: Option<u32>,
     pub capabilities: u32,
     // bits that are always 0
     #[serde(with = "hex_mask")]
@@ -23,13 +25,13 @@ pub struct ClientProfile {
 impl Default for ClientProfile {
     fn default() -> Self {
         Self {
-            user_agent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) discord/0.0.120 Chrome/152.0.7977.169 Electron/44.11.4 Safari/537.36".to_string(),
+            user_agent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) discord/0.0.120 Chrome/152.0.7977.169 Electron/44.12.0 Safari/537.36".to_string(),
             client_version: "0.0.120".to_string(),
-            electron_version: "44.11.4".to_string(),
+            electron_version: "44.12.0".to_string(),
             release_channel: "stable".to_string(),
             design_id: 4,
-            client_build_number: 678271,
-            native_build_number: 2383,
+            client_build_number: 687742,
+            native_build_number: None,
             capabilities: 1767421,
             launch_signature_mask: 0x0080_1010_0810_0800_2081_0040_0100_0800,
         }
