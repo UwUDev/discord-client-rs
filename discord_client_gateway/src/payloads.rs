@@ -510,7 +510,7 @@ mod tests {
             release_channel: "canary".to_string(),
             design_id: 7,
             client_build_number: 1,
-            native_build_number: 2,
+            native_build_number: Some(2),
             capabilities: 3,
             launch_signature_mask: 0,
         };
@@ -556,7 +556,7 @@ mod tests {
             "os browser release_channel client_version os_version os_version_is_release os_arch \
              app_arch system_locale has_client_mods design_id client_launch_id browser_user_agent \
              browser_version window_manager distro runtime_environment display_server \
-             client_build_number native_build_number client_event_source launch_signature \
+             client_build_number client_event_source launch_signature \
              client_heartbeat_session_id client_app_state is_fast_connect gateway_connect_reasons"
         );
     }

@@ -53,8 +53,10 @@ let client = RestClient::connect(
 // all.json or build_info.json from phoenix-extractor
 let profile = ClientProfile::from_file("all.json")?;
 
-// or the newest linux build, refused if its TLS or HTTP/2 fingerprint differs from the lib
-let profile = discord_client_utils::fetch_latest_linux_profile(None).await?;
+// or the newest linux build of a channel (Stable, Ptb, Canary, Development),
+// refused if its TLS or HTTP/2 fingerprint differs from the lib
+use discord_client_utils::Channel;
+let profile = discord_client_utils::fetch_latest_linux_profile(Channel::Stable, None).await?;
 
 // or by hand
 let profile = ClientProfile {
